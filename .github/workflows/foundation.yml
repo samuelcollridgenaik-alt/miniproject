@@ -1,0 +1,26 @@
+name: Foundation verification
+on: [push, pull_request]
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint && npm test && npm run build
+      - name: Configure isolated integration stack
+        run: |
+          cp .env.example .env
+          for key in MYSQL_PASSWORD MYSQL_ROOT_PASSWORD COGNIFY_GATEWAY_SECRET; do
+            printf '%s=%s\n' "$key" "$(openssl rand -hex 32)" >> .env
+          done
+      - run: docker compose --profile dev up --build --wait
+      - run: python3 tests/foundation_integration.py
+      - if: failure()
+        run: docker compose --profile dev logs --tail=80
+      - if: always()
+        run: docker compose --profile dev down -v

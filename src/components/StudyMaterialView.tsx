@@ -112,11 +112,9 @@ export const StudyMaterialView: React.FC<StudyMaterialViewProps> = ({
   const handleGenerateSummary = async () => {
     setLoading(true);
     setError(null);
-    const customGeminiKey = localStorage.getItem("cognify_gemini_key") || "";
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    if (customGeminiKey) headers["x-gemini-key"] = customGeminiKey;
 
     try {
       const res = await fetch("/api/study/summary", {
@@ -137,11 +135,9 @@ export const StudyMaterialView: React.FC<StudyMaterialViewProps> = ({
   const handleGenerateFlashcards = async () => {
     setLoading(true);
     setError(null);
-    const customGeminiKey = localStorage.getItem("cognify_gemini_key") || "";
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    if (customGeminiKey) headers["x-gemini-key"] = customGeminiKey;
 
     try {
       const res = await fetch("/api/study/flashcards", {

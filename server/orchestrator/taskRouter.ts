@@ -117,7 +117,7 @@ export class TaskRouter {
     try {
       return await this.executeWithRetry(preferredId, prompt, options);
     } catch (primaryErr: any) {
-      console.warn(`Primary provider [${preferredId}] failed for task [${task}]:`, primaryErr.message);
+      console.warn(`Primary provider [${preferredId}] failed for task [${task}].`);
 
       if (!allowFallback) {
         throw primaryErr;
@@ -142,7 +142,7 @@ export class TaskRouter {
             text: `[Note: Executed via fallback provider '${fallbackId}' due to primary '${preferredId}' unavailability]\n\n${response.text}`,
           };
         } catch (fallbackErr: any) {
-          console.warn(`Fallback provider [${fallbackId}] also failed:`, fallbackErr.message);
+          console.warn(`Fallback provider [${fallbackId}] also failed.`);
         }
       }
 

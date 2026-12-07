@@ -10,7 +10,6 @@ import {
   CalendarDays,
   Scale,
   ShieldCheck,
-  FlaskConical,
   Home,
   Settings2,
   Search,
@@ -81,12 +80,6 @@ export const modules = [
     id: "review",
     label: "Fact-Check & Audit",
     icon: ShieldCheck,
-    group: "Intelligence & labs",
-  },
-  {
-    id: "evaluation",
-    label: "MCA Viva & Evaluator Lab",
-    icon: FlaskConical,
     group: "Intelligence & labs",
   },
 ] as const;

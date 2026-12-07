@@ -164,13 +164,8 @@ export function TutorView(p: Props) {
     try {
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
-        "x-user-id": p.userId,
         "x-preferred-provider": p.provider,
       };
-      const gemini = localStorage.getItem("cognify_gemini_key");
-      const groq = localStorage.getItem("cognify_groq_key");
-      if (gemini) headers["x-gemini-key"] = gemini;
-      if (groq) headers["x-groq-key"] = groq;
       const response = await fetch("/api/tutor/ask", {
         method: "POST",
         headers,

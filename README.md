@@ -1,166 +1,55 @@
-# Cognify AI — Academic Intelligence Workspace
-> **MCA Final/Mini Project** · Multimodal RAG & Multi-LLM Orchestration Layer  
-> **Student:** Samuel Collridge Naik (`MCA-2025-084`)  
-> **Institution:** School of Computer Science & Applications
+# Cognify AI
 
----
+Cognify AI combines a React academic workspace with an Express learning API and a FastAPI account service. See [ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md), and [PROGRESS.md](PROGRESS.md) for scope and verification status.
 
-## 📌 Executive Summary
+## Run locally
 
-**Cognify AI** is a multimodal, retrieval-augmented generation (RAG) academic intelligence platform and student productivity workspace using a consistent **Codex-inspired academic workspace**. It combines real-time document grounding with a multi-LLM orchestration layer to deliver verified tutoring, active recall flashcards, adaptive assessments, independent fact-checking, and exam revision scheduling.
+Requires Docker with Compose, and Python 3 for the optional integration runner.
 
----
+1. Run `cp .env.example .env`.
+2. Generate three separate values with `openssl rand -hex 32` and set `COGNIFY_GATEWAY_SECRET`, `MYSQL_PASSWORD`, and `MYSQL_ROOT_PASSWORD` in `.env`.
+3. Run `docker compose --profile dev up --build --wait`.
+4. Open [Cognify AI](http://localhost:3000), request registration, and open [Mailpit](http://localhost:8025) for the verification email. Follow the link, set a password, and sign in.
+5. Set server-side Gemini or Groq credentials in `.env` to enable the corresponding live provider. Use the model settings panel to inspect availability.
 
-## ⚡ Core Architecture & Multi-LLM Orchestration
+The app's default database volume persists across restarts. Use the exact origin in `COGNIFY_ORIGIN` in the browser. If you change the port, update both `COGNIFY_HTTP_PORT` and the origin.
 
-Cognify AI uses a provider-agnostic adapter layer with intelligent task routing:
+Promote a verified account from an operator shell:
 
-| Provider | Model ID | Primary Responsibility |
-|---|---|---|
-| **Google Gemini API** | `gemini-3.8-flash` | Academic Tutor Q&A, Semantic Grounding, Embeddings (`text-embedding-004`) |
-| **Groq Cloud** | `llama-3.3-70b-versatile` | High-throughput Flashcard generation, Summaries, Adaptive Quizzes |
-| **Auditor Subsystem** | Dual-LLM Cross-Check | Independent hallucination detection & factual consistency validation |
-
-### High-Level System Flow
-
-```
-[Student Query / Upload]
-          │
-          ▼
-   [Document Vault] ───► [PDF / PPTX / TXT Parser]
-                                  │
-                                  ▼
-                         [Sentence Chunking] (500 tokens, 100 overlap)
-                                  │
-                                  ▼
-                         [Vector Store & Cosine Similarity]
-                                  │
-            ┌─────────────────────┴─────────────────────┐
-            ▼                                           ▼
- [Tutor Q&A Pipeline]                       [Active Recall Pipeline]
-  • Google Gemini 3.8 Flash                  • Groq Llama 3.3 70B
-  • Real Page Citations                      • 3D Interactive Flashcards
-  • Insufficient Context Flagging            • Spaced Repetition Algorithm
-            │                                           │
-            └─────────────────────┬─────────────────────┘
-                                  ▼
-                     [Topic Mastery Radar Engine]
-                                  │
-                                  ▼
-                  [Time-Constrained Revision Planner]
+```sh
+docker compose exec auth python manage.py set-role you@your-domain.example administrator
 ```
 
----
+Use `support` to grant support permissions and `student` to revoke staff permissions. Roles take effect on subsequent requests.
 
-## ✨ Key Features ("Notion on Steroids" UI)
+## Verify
 
-- **Interactive Notion Workspace:** Collapsible page sidebar, breadcrumb trail, page emojis, callout boxes, and customizable cover banners.
-- **Ambient Pomodoro Focus Timer:** 25-minute deep focus sprints + 5-minute break cycles with audio chime notifications and daily session counters.
-- **3D Active Recall Flashcards:** Keyboard-enabled flips (`Space`, `←`, `→`), spaced-repetition confidence ratings (`Hard: 1d`, `Good: 3d`, `Easy: 7d`).
-- **Command Palette (`⌘K` / `Ctrl+K`):** Instant quick-find navigation across all study spaces, notes, and models.
-- **Grounded Document RAG:** Real document chunk citations (`[Section 4.1, Page 2]`) with verifiable provenance and fallback alerts if documents lack evidence.
-- **Adaptive Quizzer & Persistent History:** Real scores, item-by-item explanations, weak-topic identification, and formula-backed mastery tracking.
-- **Empirical Evaluation Benchmark:** Built-in testing suite measuring Recall@1, Recall@3, Citation Accuracy, and Faithfulness.
-- **Dual Runtime Support:**
-  - Full-stack TypeScript + Express + React on Vite (`server.ts`).
-  - Standalone Python FastAPI backend in `backend_python/`.
-
----
-
-## 🚀 Quick Start Guide
-
-### 1. Prerequisites
-- Node.js 22.12+
-- (Optional) Python 3.10+ for the FastAPI package
-
-### 2. Installation
-```bash
-# Clone the repository
-git clone https://github.com/YOUR_USERNAME/cognify-mca-rag.git
-cd cognify-mca-rag
-
-# Install dependencies
-npm install
-```
-
-### 3. Environment Variables
-Copy `.env.example` to `.env` and provide your credentials:
-```bash
-cp .env.example .env
-```
-Key configuration values:
-```env
-GEMINI_API_KEY="your-gemini-api-key"
-GROQ_API_KEY="your-groq-api-key"
-PORT=3000
-```
-
-### 4. Running the Dev Server
-```bash
-npm run dev
-```
-Navigate to `http://localhost:3000`. Pre-loaded MCA lecture notes on Operating Systems and Distributed Architectures are seeded automatically!
-
----
-
-## 🐙 Deploying to a New GitHub Repository
-
-You can deploy this project to your new GitHub repository using the included automated script:
-
-```bash
-# Make script executable (if not already)
-chmod +x deploy_github.sh
-
-# Run with your GitHub repo URL
-./deploy_github.sh https://github.com/<YOUR_USERNAME>/<YOUR_REPO_NAME>.git
-```
-
-Or run manually:
-```bash
-git branch -M main
-git remote add origin https://github.com/<YOUR_USERNAME>/<YOUR_REPO_NAME>.git
-git push -u origin main
-```
-
----
-
-## 📊 Empirical Evaluation & Benchmark Results
-
-The evaluation subsystem tests the RAG pipeline using a curated MCA benchmark suite:
-
-Use the in-app evaluator to run the current retrieval benchmark on your actual indexed notes. These results depend on the dataset; no independently measured answer-faithfulness percentage is provided. See [verified audit results](docs/UI_UX_VERIFICATION.md) for the checks executed during the UI audit.
-
-Run the test suite live via the in-app **Evaluator Lab** tab or via API:
-```bash
-curl -X POST http://localhost:3000/api/evaluation/run-benchmark
-```
-
----
-
-## 📜 License & Academic Integrity
-
-Developed for academic evaluation as an MCA Mini Project. Built with Google Gemini API, Groq Cloud, React, Tailwind CSS, Express, and Vite.
-
-## Codex-inspired workspace update
-
-The shared interface now includes a navigation rail, resizable sidebar, local conversation history, functional tabs and a persistent academic composer. See [workspace implementation and verification](docs/WORKSPACE-REDESIGN.md) for updated setup, dependency changes, checks, local-storage limits and existing production security blockers.
-
-```powershell
-npm run dev
+```sh
+npm ci
 npm run lint
 npm test
 npm run build
+docker compose --profile dev up --build --wait
+python3 tests/foundation_integration.py
 ```
 
-## Project-wide UI/UX audit
+Use an isolated development stack for the integration runner. It creates unique email addresses, reads from the local SMTP inbox, restarts services, checks persisted data and removes its test accounts after successful execution.
 
-The audit covers all nine academic modules, standalone authentication and account/settings/search/removal dialogs in the shared charcoal/light design system.
+## Configure a deployment
 
-- [Audit findings and route inventory](docs/UI_UX_AUDIT.md)
-- [Design system](docs/DESIGN_SYSTEM.md)
-- [Verification and genuine limits](docs/UI_UX_VERIFICATION.md)
-- [Review screenshots](docs/UI_SCREENSHOTS.md)
+| Setting | Value |
+|---|---|
+| `COGNIFY_ORIGIN` | Exact public HTTPS origin with no trailing slash. |
+| `COGNIFY_GATEWAY_SECRET` | Shared high-entropy secret for Express and FastAPI. |
+| `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD` | Separate generated credentials. Use hex passwords with the provided Compose URL interpolation. |
+| `COGNIFY_DATABASE_URL` | Required for standalone FastAPI. Use a URL-escaped `mysql+pymysql://...` connection string. Compose sets this automatically. |
+| `BACKEND_PYTHON_URL` | Express-to-FastAPI private URL. Compose sets this automatically. |
+| `COGNIFY_SMTP_HOST`, `COGNIFY_SMTP_PORT`, `COGNIFY_MAIL_FROM` | SMTP relay and verified sender. |
+| `COGNIFY_SMTP_MODE` | `starttls` or `ssl` for deployment. The `local` mode is for development. |
+| `COGNIFY_SMTP_USER`, `COGNIFY_SMTP_PASSWORD` | SMTP credentials when required by the relay. |
+| `COGNIFY_TRUST_PROXY` | Optional trusted reverse-proxy IP addresses or CIDRs. Configure this when a trusted proxy forwards client IP addresses. |
+| `GEMINI_API_KEY`, `GROQ_API_KEY`, `GEMINI_MODEL`, `GROQ_MODEL` | Optional server-side AI provider settings. |
 
-The project still uses demonstration authentication and client-supplied quiz answer keys. Read the audit's production blockers before exposing it publicly.
+Expose the web service through a TLS-terminating proxy. Keep FastAPI, MySQL and the SMTP inbox private. Enforce body and rate limits at the edge. Run `alembic upgrade head` once per release before starting any new auth replicas. The development container runs it at startup. Schedule `python manage.py prune` in the auth environment to clear expired records.
 
-Latest shell refinement and measured visual comparison: [Codex fidelity report](docs/CODEX_FIDELITY.md).
+Before deploying to production, configure encrypted MySQL backups with point-in-time recovery. Verify a restore to an isolated environment and define retention and deletion procedures for backup copies. Review the outstanding launch checks in [ROADMAP.md](ROADMAP.md).

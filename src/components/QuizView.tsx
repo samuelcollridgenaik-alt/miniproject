@@ -191,9 +191,6 @@ export const QuizView: React.FC<QuizViewProps> = ({
     setSubmittedAttempt(null);
     setUserAnswers({});
 
-    // Read client-side saved keys from localStorage if available
-    const customGeminiKey = localStorage.getItem("cognify_gemini_key") || "";
-    const customGroqKey = localStorage.getItem("cognify_groq_key") || "";
     const preferredProvider =
       localStorage.getItem("cognify_preferred_provider") || "";
 
@@ -201,12 +198,8 @@ export const QuizView: React.FC<QuizViewProps> = ({
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
       };
-      if (customGeminiKey) headers["x-gemini-key"] = customGeminiKey;
-      if (customGroqKey) headers["x-groq-key"] = customGroqKey;
       if (preferredProvider)
         headers["x-preferred-provider"] = preferredProvider;
-      const userId = localStorage.getItem("cognify_user_id");
-      if (userId) headers["x-user-id"] = userId;
 
       const res = await fetch("/api/study/quiz", {
         method: "POST",
@@ -258,8 +251,6 @@ export const QuizView: React.FC<QuizViewProps> = ({
 
     try {
       const headers: Record<string, string> = { "Content-Type": "application/json" };
-      const userId = localStorage.getItem("cognify_user_id");
-      if (userId) headers["x-user-id"] = userId;
       const res = await fetch("/api/quiz/submit", {
         method: "POST",
         headers,

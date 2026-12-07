@@ -53,12 +53,8 @@ const pages = [
       onClose: noop,
       activeProvider: "gemini",
       onSelectProvider: noop,
-      geminiKey: "",
-      onSaveGeminiKey: noop,
-      groqKey: "",
-      onSaveGroqKey: noop,
       providers: [],
-      onRefreshDiagnostics: noop,
+      onRefreshDiagnostics: async () => {},
     }),
   ],
 ] as const;

@@ -33,11 +33,9 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
     setLoading(true);
     setError(null);
 
-    const customGeminiKey = localStorage.getItem("cognify_gemini_key") || "";
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    if (customGeminiKey) headers["x-gemini-key"] = customGeminiKey;
 
     try {
       const res = await fetch("/api/models/compare", {

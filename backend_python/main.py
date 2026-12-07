@@ -1,92 +1,346 @@
-"""
-COGNIFY AI — Multi-LLM RAG Academic Intelligence System
-FastAPI Backend Reference Architecture for MCA Mini Project Submission
-"""
-
-import os
+import hashlib
+import hmac
+import logging
+import secrets
 import time
-from typing import List, Optional
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from dotenv import load_dotenv
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Literal
+from uuid import uuid4
 
-load_dotenv()
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, EmailStr, StringConstraints
+from sqlalchemy import delete, insert, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 
-app = FastAPI(
-    title="Cognify AI — Academic Intelligence Backend",
-    version="1.0.0",
-    description="Multi-LLM RAG System with Gemini, Groq/Llama, and Qwen Orchestration"
-)
+from config import engine, web_settings
+from mail import Mailer
+from models import accounts, email_tokens, limits, sessions, workspaces
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+origin, secure_cookie, gateway_secret = web_settings()
+mailer = Mailer(origin)
+logger = logging.getLogger("cognify.auth")
+app = FastAPI(title="Cognify AI Foundation", docs_url=None, redoc_url=None, openapi_url=None)
+hasher = PasswordHasher()
+dummy_hash = hasher.hash(secrets.token_urlsafe(32))
+cookie_name = "__Host-cognify" if secure_cookie else "cognify"
+session_duration = timedelta(days=7)
 
-# Pydantic Schemas
-class TutorRequest(BaseModel):
-    question: str = ""
-    document_id: Optional[str] = None
-    preferred_provider: Optional[str] = "gemini"
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+Password = Annotated[str, StringConstraints(min_length=12, max_length=128)]
+PasswordInput = Annotated[str, StringConstraints(min_length=1, max_length=128)]
+Token = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{43}$")]
 
-class QuizSubmission(BaseModel):
-    quiz_title: str
-    items: List[dict]
 
-class StudyPlanRequest(BaseModel):
-    exam_date: str
-    daily_available_hours: float = 3.0
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class EmailInput(Input):
+    email: EmailStr
+
+
+class LoginInput(EmailInput):
+    password: PasswordInput
+
+
+class ChangeName(Input):
+    name: Name
+
+
+class ConfirmPassword(Input):
+    password: PasswordInput
+
+
+class EmailAction(Input):
+    token: Token
+    password: Password
+
+
+class VerifyEmail(EmailAction):
+    name: Name
+
+
+class WorkspaceUpdate(Input):
+    revision: int
+    data: dict
+
+
+def now():
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def equal_password(encoded, password):
+    try:
+        return hasher.verify(encoded, password)
+    except VerifyMismatchError:
+        return False
+
+
+def public_user(account):
+    return {
+        "id": account.id, "name": account.name, "email": account.email,
+        "role": account.role, "createdAt": account.created_at.isoformat() + "Z",
+    }
+
+
+def gateway(request: Request):
+    supplied = request.headers.get("x-cognify-gateway", "").encode()
+    if not hmac.compare_digest(supplied, gateway_secret.encode()):
+        raise HTTPException(403, "Request denied.")
+
+
+def browser(request: Request, _=Depends(gateway)):
+    if request.method not in {"GET", "HEAD"} and request.headers.get("origin") != origin:
+        raise HTTPException(403, "Request origin denied.")
+
+
+def session_digest(request):
+    token = request.cookies.get(cookie_name, "")
+    if len(token) != 43 or not token.isascii():
+        raise HTTPException(401, "Sign in required.")
+    return digest(token)
+
+
+def account_for(db, request, lock=False):
+    key = session_digest(request)
+    statement = select(accounts).join(sessions, sessions.c.account_id == accounts.c.id).where(
+        sessions.c.digest == key, sessions.c.expires_at > now()
+    )
+    if lock:
+        statement = statement.with_for_update()
+    account = db.execute(statement).first()
+    if not account:
+        raise HTTPException(401, "Sign in required.")
+    return account
+
+
+def rate_limit(request, action, email=None, maximum=5):
+    bucket = int(time.time()) // 900
+    scopes = [(f"{action}:ip:{request.headers.get('x-cognify-client', 'unknown')}", 30)]
+    if email:
+        scopes.append((f"{action}:email:{email}", maximum))
+    exceeded = False
+    with engine.begin() as db:
+        for scope, cap in scopes:
+            key = hmac.digest(gateway_secret.encode(), scope.encode(), "sha256").hex()
+            conditions = (limits.c.scope == key, limits.c.bucket == bucket)
+            values = {"scope": key, "bucket": bucket, "hits": 1}
+            db.execute(mysql_insert(limits).values(**values).on_duplicate_key_update(hits=limits.c.hits + 1))
+            hits = db.execute(select(limits.c.hits).where(*conditions)).scalar_one()
+            exceeded |= hits > cap
+    if exceeded:
+        raise HTTPException(429, "Too many requests. Try again later.", headers={"Retry-After": str(900 - int(time.time()) % 900)})
+
+
+@app.middleware("http")
+async def private_responses(request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.exception_handler(HTTPException)
+async def http_error(_request, exc):
+    return JSONResponse({"success": False, "error": exc.detail}, status_code=exc.status_code, headers=exc.headers)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_request, exc):
+    fields = sorted({str(error["loc"][-1]) for error in exc.errors()})
+    return JSONResponse({"success": False, "error": "Check the submitted fields: " + ", ".join(fields)}, status_code=422)
+
 
 @app.get("/health")
-def health_check():
-    return {"status": "healthy", "service": "Cognify AI FastAPI Backend"}
+def health(_=Depends(gateway)):
+    with engine.connect() as db:
+        db.execute(select(accounts.c.id).limit(1))
+    return {"status": "healthy"}
 
-@app.get("/api/diagnostics")
-def get_diagnostics():
-    return {
-        "providers": [
-            {
-                "id": "gemini",
-                "name": "Google Gemini",
-                "defaultModel": "gemini-3.8-flash",
-                "isConfigured": bool(os.getenv("GEMINI_API_KEY")),
-                "status": "online" if os.getenv("GEMINI_API_KEY") else "unconfigured",
-            },
-            {
-                "id": "groq",
-                "name": "Groq Llama",
-                "defaultModel": "llama-3.3-70b-versatile",
-                "isConfigured": bool(os.getenv("GROQ_API_KEY")),
-                "status": "online" if os.getenv("GROQ_API_KEY") else "unconfigured",
-            }
-        ]
-    }
 
-@app.post("/api/documents/upload")
-async def upload_document(file: UploadFile = File(...)):
-    contents = await file.read()
-    # Real extraction using pypdf / python-pptx
-    return {
-        "success": True,
-        "filename": file.filename,
-        "bytes_received": len(contents),
-        "status": "Indexed in ChromaDB / FAISS vector index"
-    }
+def deliver(email, purpose, token):
+    try:
+        mailer.send(email, purpose, token)
+    except Exception as exc:
+        logger.error("SMTP delivery failed (%s)", type(exc).__name__)
+        with engine.begin() as db:
+            db.execute(delete(email_tokens).where(email_tokens.c.digest == digest(token)))
 
-@app.post("/api/tutor/ask")
-def ask_tutor(req: TutorRequest):
-    return {
-        "success": True,
-        "provider": req.preferred_provider or "gemini",
-        "question": req.question,
-        "answer": "Synthesized academic answer grounded in ChromaDB retrieved passages.",
-        "citations": [{"source": "Course Material", "page": 1}]
-    }
 
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+@app.post("/api/auth/register", status_code=202)
+@app.post("/api/auth/forgot", status_code=202)
+def request_email(payload: EmailInput, request: Request, background: BackgroundTasks, _=Depends(browser)):
+    purpose = "verify" if request.url.path.endswith("/register") else "reset"
+    email = payload.email.lower()
+    rate_limit(request, purpose, email)
+    token = secrets.token_urlsafe(32)
+    try:
+        with engine.begin() as db:
+            account = db.execute(select(accounts.c.id).where(accounts.c.email == email)).scalar_one_or_none()
+            if (purpose == "verify" and account is None) or (purpose == "reset" and account is not None):
+                existing = db.execute(select(email_tokens.c.digest).where(
+                    email_tokens.c.email == email, email_tokens.c.purpose == purpose,
+                    email_tokens.c.expires_at > now(),
+                )).first()
+                # Keep working links valid when another request is made for the same mailbox.
+                if not existing:
+                    db.execute(delete(email_tokens).where(email_tokens.c.email == email, email_tokens.c.purpose == purpose))
+                    db.execute(insert(email_tokens).values(
+                        digest=digest(token), email=email, account_id=account, purpose=purpose,
+                        expires_at=now() + timedelta(minutes=15),
+                    ))
+                    background.add_task(deliver, email, purpose, token)
+    except IntegrityError:
+        pass  # A simultaneous request already created the link.
+    return {"success": True}
+
+
+def consume_token(db, token, purpose):
+    conditions = (
+        email_tokens.c.digest == digest(token), email_tokens.c.purpose == purpose,
+        email_tokens.c.expires_at > now(),
+    )
+    entry = db.execute(select(email_tokens).where(*conditions)).first()
+    if entry is None or db.execute(delete(email_tokens).where(*conditions)).rowcount != 1:
+        raise HTTPException(400, "This link is invalid or expired.")
+    return entry
+
+
+@app.post("/api/auth/verify")
+def verify(payload: VerifyEmail, request: Request, _=Depends(browser)):
+    rate_limit(request, "verify-link")
+    password_hash = hasher.hash(payload.password)
+    account_id = str(uuid4())
+    try:
+        with engine.begin() as db:
+            entry = consume_token(db, payload.token, "verify")
+            db.execute(insert(accounts).values(
+                id=account_id, email=entry.email, name=payload.name, password_hash=password_hash,
+                role="student", created_at=now(),
+            ))
+            db.execute(insert(workspaces).values(account_id=account_id, revision=0, data={}))
+    except IntegrityError:
+        raise HTTPException(400, "This link is invalid or expired.") from None
+    return {"success": True}
+
+
+@app.post("/api/auth/reset")
+def reset(payload: EmailAction, request: Request, _=Depends(browser)):
+    rate_limit(request, "reset-link")
+    password_hash = hasher.hash(payload.password)
+    with engine.begin() as db:
+        token = db.execute(select(email_tokens.c.account_id).where(
+            email_tokens.c.digest == digest(payload.token), email_tokens.c.purpose == "reset",
+        )).scalar_one_or_none()
+        if token is None or not db.execute(select(accounts.c.id).where(accounts.c.id == token).with_for_update()).first():
+            raise HTTPException(400, "This link is invalid or expired.")
+        entry = consume_token(db, payload.token, "reset")
+        db.execute(update(accounts).where(accounts.c.id == entry.account_id).values(password_hash=password_hash))
+        db.execute(delete(sessions).where(sessions.c.account_id == entry.account_id))
+    return {"success": True}
+
+
+@app.post("/api/auth/login")
+def login(payload: LoginInput, request: Request, response: Response, _=Depends(browser)):
+    email = payload.email.lower()
+    rate_limit(request, "login", email, maximum=8)
+    with engine.connect() as db:
+        account = db.execute(select(accounts).where(accounts.c.email == email)).first()
+    if not equal_password(account.password_hash if account else dummy_hash, payload.password) or not account:
+        raise HTTPException(401, "Email or password is incorrect.")
+    token = secrets.token_urlsafe(32)
+    with engine.begin() as db:
+        current = db.execute(select(accounts).where(accounts.c.id == account.id).with_for_update()).first()
+        if not current or current.password_hash != account.password_hash:
+            raise HTTPException(401, "Email or password is incorrect.")
+        previous = request.cookies.get(cookie_name)
+        if previous and len(previous) == 43 and previous.isascii():
+            db.execute(delete(sessions).where(sessions.c.digest == digest(previous), sessions.c.account_id == current.id))
+        db.execute(insert(sessions).values(
+            digest=digest(token), account_id=current.id, expires_at=now() + session_duration,
+        ))
+    response.set_cookie(cookie_name, token, max_age=int(session_duration.total_seconds()),
+                        secure=secure_cookie, httponly=True, samesite="lax", path="/")
+    return {"success": True, "user": public_user(current)}
+
+
+def clear_cookie(response):
+    response.delete_cookie(cookie_name, secure=secure_cookie, httponly=True, samesite="lax", path="/")
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request, response: Response, _=Depends(browser)):
+    try:
+        key = session_digest(request)
+    except HTTPException:
+        key = None
+    if key:
+        with engine.begin() as db:
+            db.execute(delete(sessions).where(sessions.c.digest == key))
+    clear_cookie(response)
+    return {"success": True}
+
+
+@app.get("/api/auth/me")
+def me(request: Request, _=Depends(browser)):
+    with engine.connect() as db:
+        return {"success": True, "user": public_user(account_for(db, request))}
+
+
+@app.patch("/api/auth/account")
+def change_name(payload: ChangeName, request: Request, _=Depends(browser)):
+    with engine.begin() as db:
+        account = account_for(db, request, lock=True)
+        db.execute(update(accounts).where(accounts.c.id == account.id).values(name=payload.name))
+        return {"success": True, "user": {**public_user(account), "name": payload.name}}
+
+
+@app.delete("/api/auth/account")
+def delete_account(payload: ConfirmPassword, request: Request, response: Response, _=Depends(browser)):
+    rate_limit(request, "delete-account")
+    with engine.begin() as db:
+        account = account_for(db, request, lock=True)
+        if not equal_password(account.password_hash, payload.password):
+            raise HTTPException(403, "Password is incorrect.")
+        db.execute(delete(email_tokens).where(email_tokens.c.email == account.email))
+        db.execute(delete(accounts).where(accounts.c.id == account.id))
+    clear_cookie(response)
+    return {"success": True}
+
+
+@app.get("/api/auth/access/{area}")
+def access(area: Literal["admin", "support"], request: Request, _=Depends(browser)):
+    allowed = ("administrator",) if area == "admin" else ("administrator", "support")
+    with engine.connect() as db:
+        account = account_for(db, request)
+        if account.role not in allowed:
+            raise HTTPException(403, "Insufficient permissions.")
+    return {"success": True}
+
+
+@app.get("/internal/workspace")
+def load_workspace(request: Request, _=Depends(gateway)):
+    with engine.connect() as db:
+        account = account_for(db, request)
+        workspace = db.execute(select(workspaces).where(workspaces.c.account_id == account.id)).one()
+        return {"user": public_user(account), "revision": workspace.revision, "data": workspace.data}
+
+
+@app.put("/internal/workspace")
+def save_workspace(payload: WorkspaceUpdate, request: Request, _=Depends(gateway)):
+    with engine.begin() as db:
+        account = account_for(db, request, lock=True)
+        changed = db.execute(update(workspaces).where(
+            workspaces.c.account_id == account.id, workspaces.c.revision == payload.revision,
+        ).values(revision=payload.revision + 1, data=payload.data))
+        if changed.rowcount != 1:
+            raise HTTPException(409, "Workspace changed during this request. Please retry.")
+    return {"success": True}

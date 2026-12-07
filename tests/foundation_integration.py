@@ -1,0 +1,135 @@
+"""Exercise the real gateway, FastAPI, MySQL and SMTP stack created by Compose."""
+import http.cookiejar
+import json
+import os
+import re
+import secrets
+import subprocess
+import time
+import urllib.error
+import urllib.request
+
+BASE = os.getenv("COGNIFY_ORIGIN", "http://localhost:3000")
+MAIL = "http://localhost:8025"
+PASSWORD = secrets.token_urlsafe(20)
+NEW_PASSWORD = secrets.token_urlsafe(20)
+RUN = secrets.token_hex(6)
+
+
+class Client:
+    def __init__(self):
+        self.jar = http.cookiejar.CookieJar()
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+
+    def call(self, path, method="GET", data=None, status=200, headers=None):
+        url = path if path.startswith("http") else BASE + path
+        request = urllib.request.Request(
+            url, method=method, data=None if data is None else json.dumps(data).encode(),
+            headers={"Origin": BASE, "Content-Type": "application/json", **(headers or {})},
+        )
+        try:
+            response = self.opener.open(request, timeout=30)
+        except urllib.error.HTTPError as exc:
+            response = exc
+        with response:
+            content = response.read()
+            assert response.status == status, (method, path, response.status, content)
+            return json.loads(content)
+
+
+def token_for(email, action):
+    for _ in range(40):
+        inbox = Client().call(MAIL + "/api/v1/messages")["messages"]
+        for message in inbox:
+            if any(recipient["Address"] == email for recipient in message["To"]):
+                details = Client().call(MAIL + "/api/v1/message/" + message["ID"])
+                match = re.search(r"#" + action + r"=([A-Za-z0-9_-]{43})", details["Text"])
+                if match:
+                    return match.group(1)
+        time.sleep(0.25)
+    raise AssertionError(f"No {action} email received")
+
+
+def registered(client, label):
+    email = f"{label}-{RUN}@example.com"
+    client.call("/api/auth/register", "POST", {"email": email}, 202)
+    client.call("/api/auth/login", "POST", {"email": email, "password": PASSWORD}, 401)
+    token = token_for(email, "verify")
+    details = {"token": token, "name": label.title(), "password": PASSWORD}
+    client.call("/api/auth/verify", "POST", details)
+    client.call("/api/auth/verify", "POST", details, 400)
+    result = client.call("/api/auth/login", "POST", {"email": email, "password": PASSWORD})
+    cookie = next(iter(client.jar))
+    assert cookie.has_nonstandard_attr("HttpOnly")
+    assert result["user"]["role"] == "student"
+    assert "password" not in result["user"] and "token" not in result
+    return email, result["user"]["id"]
+
+
+def compose(*args):
+    subprocess.run(["docker", "compose", *args], check=True)
+
+
+def main():
+    alice = Client()
+    bob = Client()
+    alice.call("/api/documents", status=401, headers={"x-user-id": "usr_default_samuel"})
+    alice.call("/api/auth/register", "POST", {"email": "origin@example.com"}, 403,
+               headers={"Origin": "https://other.example"})
+    email, alice_id = registered(alice, "alice")
+    bob_email, _ = registered(bob, "bob")
+    compose("exec", "-T", "auth", "python", "-c",
+            "import sys; from config import engine; from models import accounts; "
+            "from sqlalchemy import select; from argon2 import extract_parameters, Type; "
+            "db = engine.connect(); value = db.scalar(select(accounts.c.password_hash).where(accounts.c.id == sys.argv[1])); "
+            "assert extract_parameters(value).type == Type.ID", alice_id)
+    alice.call("/api/auth/access/admin", status=403)
+    alice.call("/api/auth/access/support", status=403)
+    compose("exec", "-T", "auth", "python", "manage.py", "set-role", email, "administrator")
+    compose("exec", "-T", "auth", "python", "manage.py", "set-role", bob_email, "support")
+    alice.call("/api/auth/access/admin")
+    bob.call("/api/auth/access/support")
+    bob.call("/api/auth/access/admin", status=403)
+
+    document = alice.call("/api/documents/text", "POST", {
+        "title": "Private study notes",
+        "text": "Cognify integration test notes about SQL isolation and transaction consistency.",
+    })["document"]
+    assert bob.call("/api/documents", headers={"x-user-id": alice_id})["documents"] == []
+    bob.call("/api/documents/" + document["id"], "DELETE", status=404)
+    compose("restart", "auth", "web")
+    compose("--profile", "dev", "up", "-d", "--wait")
+    assert alice.call("/api/auth/me")["user"]["id"] == alice_id
+    assert alice.call("/api/documents")["documents"][0]["id"] == document["id"]
+
+    alice.call("/api/auth/account", "PATCH", {"name": "Updated Name"})
+    assert alice.call("/api/auth/me")["user"]["name"] == "Updated Name"
+    alice.call("/api/auth/forgot", "POST", {"email": email}, 202)
+    reset = token_for(email, "reset")
+    payload = {"token": reset, "password": NEW_PASSWORD}
+    alice.call("/api/auth/reset", "POST", payload)
+    alice.call("/api/auth/reset", "POST", payload, 400)
+    alice.call("/api/auth/me", status=401)
+    alice.call("/api/auth/login", "POST", {"email": email, "password": PASSWORD}, 401)
+    alice.call("/api/auth/login", "POST", {"email": email, "password": NEW_PASSWORD})
+    alice.call("/api/auth/logout", "POST")
+    alice.call("/api/auth/me", status=401)
+    alice.call("/api/auth/login", "POST", {"email": email, "password": NEW_PASSWORD})
+    alice.call("/api/auth/account", "DELETE", {"password": NEW_PASSWORD})
+    alice.call("/api/auth/me", status=401)
+    alice.call("/api/auth/login", "POST", {"email": email, "password": NEW_PASSWORD}, 401)
+    compose("exec", "-T", "auth", "python", "-c",
+            "import sys; from config import engine; from models import workspaces; "
+            "from sqlalchemy import select; "
+            "db = engine.connect(); "
+            "assert db.execute(select(workspaces.c.account_id).where(workspaces.c.account_id == sys.argv[1])).first() is None",
+            alice_id)
+    for attempt in range(9):
+        Client().call("/api/auth/login", "POST", {"email": f"unknown-{RUN}@example.com", "password": PASSWORD},
+                      401 if attempt < 8 else 429)
+    bob.call("/api/auth/account", "DELETE", {"password": PASSWORD})
+    print("Passed: SMTP registration, sessions, roles, origin checks, isolation, restart persistence, reset, deletion and rate limits.")
+
+
+if __name__ == "__main__":
+    main()

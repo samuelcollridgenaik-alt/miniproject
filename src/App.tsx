@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { NavTabId } from "./components/NotionSidebar.js";
 import { CommandPalette } from "./components/CommandPalette.js";
-import { LoginPage } from "./components/LoginPage.js";
-import { authClient } from "./auth.js";
+import { LoginPage, hasEmailAction } from "./components/LoginPage.js";
 import { Workspace } from "./components/Workspace.js";
 import { DocumentsView } from "./components/DocumentsView.js";
 import { StudyMaterialView } from "./components/StudyMaterialView.js";
@@ -11,7 +10,6 @@ import { MasteryView } from "./components/MasteryView.js";
 import { ComparisonView } from "./components/ComparisonView.js";
 import { ReviewView } from "./components/ReviewView.js";
 import { StudyPlannerView } from "./components/StudyPlannerView.js";
-import { EvaluationView } from "./components/EvaluationView.js";
 import { ModelSettingsModal } from "./components/ModelSettingsModal.js";
 import {
   DocumentMeta,
@@ -25,9 +23,13 @@ export default function App() {
     null,
   );
   const [activeTab, setActiveTab] = useState<NavTabId>("tutor");
-  const [providers, setProviders] = useState<ProviderDiagnostic[]>([]);
-  const [documents, setDocuments] = useState<DocumentMeta[]>([]);
+  const [providerData, setProviderData] = useState<{ owner: string; values: ProviderDiagnostic[] }>();
+  const [documentData, setDocumentData] = useState<{ owner: string; values: DocumentMeta[] }>();
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const accountId = currentUser?.id;
+  const providers = accountId && providerData?.owner === accountId ? providerData.values : [];
+  const documents = accountId && documentData?.owner === accountId ? documentData.values : [];
+  const [handlingEmail, setHandlingEmail] = useState(hasEmailAction);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isModelSettingsOpen, setIsModelSettingsOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -37,18 +39,12 @@ export default function App() {
       "cognify-curriculum"
     );
   });
-  const [geminiKey, setGeminiKey] = useState<string>(() => {
-    return localStorage.getItem("cognify_gemini_key") || "";
-  });
-  const [groqKey, setGroqKey] = useState<string>(() => {
-    return localStorage.getItem("cognify_groq_key") || "";
-  });
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     return (
       (localStorage.getItem("cognify_theme") as "light" | "dark") || "dark"
     );
   });
-  const [loadingInitial, setLoadingInitial] = useState(true);
+  const [loadingInitial, setLoadingInitial] = useState(!hasEmailAction);
 
   useEffect(() => {
     const openSearch = (event: KeyboardEvent) => {
@@ -76,163 +72,79 @@ export default function App() {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
   };
 
-  const fetchDiagnostics = async (userId?: string) => {
+  const fetchDiagnostics = async () => {
+    if (!accountId) return;
     try {
-      const activeId =
-        userId ||
-        currentUser?.id ||
-        localStorage.getItem("cognify_user_id") ||
-        "";
-      const headers: Record<string, string> = {};
-      if (activeId) headers["x-user-id"] = activeId;
-      if (geminiKey) headers["x-gemini-key"] = geminiKey;
-      if (groqKey) headers["x-groq-key"] = groqKey;
-
-      const res = await fetch("/api/diagnostics", { headers });
-      const data = await res.json();
-      if (data.success) {
-        setProviders(data.providers || []);
-      }
-    } catch (e) {
-      console.error("Failed to fetch diagnostics", e);
+      const response = await fetch("/api/diagnostics");
+      const data = await response.json();
+      if (response.ok && data.user?.id === accountId) setProviderData({ owner: accountId, values: data.providers || [] });
+    } catch {
+      setProviderData((value) => value?.owner === accountId ? undefined : value);
     }
   };
 
-  const fetchDocuments = async (userId?: string) => {
+  const fetchDocuments = async () => {
+    if (!accountId) return;
     try {
-      const activeId =
-        userId ||
-        currentUser?.id ||
-        localStorage.getItem("cognify_user_id") ||
-        "";
-      const headers: Record<string, string> = {};
-      if (activeId) headers["x-user-id"] = activeId;
-
-      const res = await fetch("/api/documents", { headers });
-      const data = await res.json();
-      if (data.success) {
-        setDocuments(data.documents || []);
-
-        // Preload sample MCA lecture notes if empty
-        if (
-          (!data.documents || data.documents.length === 0) &&
-          !localStorage.getItem("cognify_seeded")
-        ) {
-          handleSeedSample(false, activeId);
-          localStorage.setItem("cognify_seeded", "true");
-        }
-      }
-    } catch (e) {
-      console.error("Failed to fetch documents", e);
+      const response = await fetch("/api/documents");
+      const data = await response.json();
+      if (response.ok && data.accountId === accountId) setDocumentData({ owner: accountId, values: data.documents || [] });
+    } catch {
+      setDocumentData((value) => value?.owner === accountId ? undefined : value);
     }
   };
 
-  const fetchCurrentUser = async () => {
-    try {
-      if (import.meta.env?.PROD) {
-        const session = await authClient.getSession();
-        const token = session.data?.session?.token;
-        if (!token) { setCurrentUser(null); return null; }
-        const response = await fetch('/api/auth/session', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }),
-        });
-        if (!response.ok) { setCurrentUser(null); return null; }
-      }
-      const savedUserId = localStorage.getItem("cognify_user_id") || "";
-      const headers: Record<string, string> = {};
-      if (savedUserId) headers["x-user-id"] = savedUserId;
-
-      const res = await fetch("/api/auth/me", { headers });
-      const contentType = res.headers.get("content-type") || "";
-      if (contentType.includes("application/json")) {
-        const data = await res.json();
-        if (data.success && data.user) {
-          setCurrentUser(data.user);
-          return data.user;
-        }
-      }
-    } catch (e) {
-      console.warn("Safe fallback to default profile:", e);
-    }
-    setCurrentUser(null);
-    return null;
-  };
-
-  const handleSeedSample = async (
-    showNotification: boolean = true,
-    userId?: string,
-  ) => {
-    try {
-      const activeId = userId || currentUser?.id || "";
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      };
-      if (activeId) headers["x-user-id"] = activeId;
-
-      const res = await fetch("/api/seed-sample-doc", {
-        method: "POST",
-        headers,
-      });
-      const data = await res.json();
-      if (data.success) {
-        await fetchDocuments(activeId);
-      }
-    } catch (e: any) {
-      console.error("Seed sample failed", e);
-    }
+  const handleSeedSample = async () => {
+    const response = await fetch("/api/seed-sample-doc", { method: "POST" });
+    if (response.ok) await fetchDocuments();
   };
 
   const handleLogout = () => {
-    if (import.meta.env?.PROD) {
-      void authClient.signOut();
-      void fetch('/api/auth/logout', { method: 'POST' });
-    }
-    localStorage.removeItem("cognify_user_id");
-    localStorage.removeItem("cognify_auth_token");
     setCurrentUser(null);
+    setProviderData(undefined);
+    setDocumentData(undefined);
+    setQuickAsk(null);
+    setActiveTab("tutor");
     setIsAuthOpen(false);
+    setIsSearchOpen(false);
+    setIsModelSettingsOpen(false);
   };
 
-  const handleLoginSuccess = async (user: UserProfile) => {
-    setCurrentUser(user);
-    localStorage.setItem("cognify_user_id", user.id);
-    setIsAuthOpen(false);
-    await Promise.all([fetchDiagnostics(user.id), fetchDocuments(user.id)]);
-  };
-
-  useEffect(() => {
-    fetchCurrentUser().then((user) => {
-      const id = user?.id;
-      Promise.all([fetchDiagnostics(id), fetchDocuments(id)]).finally(() => {
-        setLoadingInitial(false);
-      });
-    });
-  }, []);
-
-  // If user is logged out, present the dedicated Login Page
-  if (!loadingInitial && !currentUser) {
-    return (
-      <LoginPage
-        currentUser={null}
-        onLoginSuccess={handleLoginSuccess}
-        isModal={false}
-      />
-    );
+  async function verifySession() {
+    try {
+      const response = await fetch("/api/auth/me");
+      if (response.status === 401) handleLogout();
+      else if (response.ok) {
+        const data = await response.json();
+        setCurrentUser(data.user);
+      }
+    } finally {
+      setLoadingInitial(false);
+    }
   }
 
-  const handleSaveGeminiKey = (key: string) => {
-    setGeminiKey(key);
-    localStorage.setItem("cognify_gemini_key", key);
-  };
+  useEffect(() => {
+    for (const key of ["cognify_user_id", "cognify_auth_token", "cognify_gemini_key", "cognify_groq_key"]) {
+      try { localStorage.removeItem(key); } catch { /* Storage may be disabled. */ }
+    }
+    if (handlingEmail) return;
+    const checkSession = () => void verifySession().catch(() => undefined);
+    checkSession();
+    window.addEventListener("focus", checkSession);
+    return () => window.removeEventListener("focus", checkSession);
+  }, [handlingEmail]);
 
-  const handleSaveGroqKey = (key: string) => {
-    setGroqKey(key);
-    localStorage.setItem("cognify_groq_key", key);
-  };
+  useEffect(() => {
+    if (accountId) void Promise.all([fetchDiagnostics(), fetchDocuments()]);
+  }, [accountId]);
 
-  const handleSelectProvider = (prov: LLMProviderId) => {
-    setActiveProvider(prov);
-    localStorage.setItem("cognify_preferred_provider", prov);
+  if (handlingEmail || (!loadingInitial && !currentUser)) {
+    return <LoginPage currentUser={null} onLoginSuccess={(user) => { setCurrentUser(user); setHandlingEmail(false); }} />;
+  }
+
+  const handleSelectProvider = (provider: LLMProviderId) => {
+    setActiveProvider(provider);
+    localStorage.setItem("cognify_preferred_provider", provider);
   };
 
   return (
@@ -258,13 +170,13 @@ export default function App() {
             onAuth={() => setIsAuthOpen(true)}
             onSearch={() => setIsSearchOpen(true)}
             onSettings={() => setIsModelSettingsOpen(true)}
-            onSeed={() => handleSeedSample(true)}
+            onSeed={() => handleSeedSample()}
           >
             {activeTab === "documents" && (
               <DocumentsView
                 documents={documents}
-                onRefresh={() => fetchDocuments(currentUser?.id)}
-                onSeedSample={() => handleSeedSample(true)}
+                onRefresh={() => fetchDocuments()}
+                onSeedSample={() => handleSeedSample()}
               />
             )}
             {activeTab === "study" && (
@@ -273,7 +185,7 @@ export default function App() {
             {activeTab === "quiz" && (
               <QuizView
                 documents={documents}
-                onQuizCompleted={() => fetchDocuments(currentUser?.id)}
+                onQuizCompleted={() => fetchDocuments()}
                 onOpenModelSettings={() => setIsModelSettingsOpen(true)}
               />
             )}
@@ -287,12 +199,6 @@ export default function App() {
             )}
             {activeTab === "review" && <ReviewView documents={documents} />}
             {activeTab === "planner" && <StudyPlannerView />}
-            {activeTab === "evaluation" && (
-              <EvaluationView
-                providers={providers}
-                onRefreshProviders={() => fetchDiagnostics(currentUser?.id)}
-              />
-            )}
           </Workspace>
         )
       )}
@@ -312,7 +218,7 @@ export default function App() {
       {isAuthOpen && (
         <LoginPage
           currentUser={currentUser}
-          onLoginSuccess={handleLoginSuccess}
+          onLoginSuccess={setCurrentUser}
           onLogout={handleLogout}
           isModal={true}
           onCloseModal={() => setIsAuthOpen(false)}
@@ -325,12 +231,8 @@ export default function App() {
         onClose={() => setIsModelSettingsOpen(false)}
         activeProvider={activeProvider}
         onSelectProvider={handleSelectProvider}
-        geminiKey={geminiKey}
-        onSaveGeminiKey={handleSaveGeminiKey}
-        groqKey={groqKey}
-        onSaveGroqKey={handleSaveGroqKey}
         providers={providers}
-        onRefreshDiagnostics={() => fetchDiagnostics(currentUser?.id)}
+        onRefreshDiagnostics={() => fetchDiagnostics()}
       />
     </div>
   );

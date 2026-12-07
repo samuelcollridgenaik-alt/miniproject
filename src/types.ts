@@ -10,7 +10,7 @@ export interface UserProfile {
   institution?: string;
   program?: string;
   semester?: string;
-  role: "student" | "evaluator" | "faculty";
+  role: "student" | "administrator" | "support";
   createdAt: string;
   hasGeminiKey?: boolean;
   geminiKeyMasked?: string;

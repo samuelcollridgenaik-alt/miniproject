@@ -2,16 +2,8 @@ export async function apiJson<T>(
   url: string,
   init: RequestInit = {},
 ): Promise<T> {
-  const headers = new Headers(init.headers);
-  try {
-    const id = localStorage.getItem("cognify_user_id");
-    if (id && !headers.has("x-user-id")) headers.set("x-user-id", id);
-  } catch {
-    /* Existing session behavior remains available without local storage. */
-  }
   const response = await fetch(url, {
     ...init,
-    headers,
     signal: init.signal ?? AbortSignal.timeout(90000),
   });
   let data: unknown;
