@@ -34,6 +34,7 @@ export interface ProviderDiagnostic {
 }
 
 export interface DocumentMeta {
+  subjectId?: string;
   id: string;
   title: string;
   fileName: string;
@@ -174,8 +175,8 @@ export interface StudyPlanData {
     dailyStudyMinutes: number;
     focusTopics: {
       topic: string;
-      currentMastery: number;
-      targetMastery: number;
+      currentMastery: number | null;
+      targetMastery: number | null;
       allocatedMinutes: number;
       activityType:
         | "conceptual_revision"

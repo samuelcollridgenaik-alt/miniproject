@@ -71,6 +71,19 @@ export async function loadWorkspace(req: Request, res: Response, next: NextFunct
     }
     if (!upstream.ok) return unavailable(res);
     const workspace: WorkspaceContext = await upstream.json();
+    const expectedOwner = req.headers['x-workspace-owner'];
+    if (expectedOwner && expectedOwner !== workspace.user.id) return res.status(409).json({error:'Account changed. Refresh your workspace.'});
+    res.once('finish', () => {
+      // Route templates exclude query strings, document names, IDs and user content.
+      const route = typeof req.route?.path === 'string' ? req.route.path : '/unknown';
+      const storageChanged = res.statusCode < 400 && workspace.dirty && route.includes('documents');
+      const event = {route, method:req.method, status:res.statusCode, providers:workspace.aiEvents ?? [],
+        documentBytes:storageChanged ? (workspace.data.documents ?? []).reduce((sum,d) => sum+d.fileSizeBytes,0) : undefined,
+        workspaceBytes:storageChanged ? Buffer.byteLength(JSON.stringify(workspace.data)) : undefined};
+      void requestAuth(req,'/internal/events','POST',JSON.stringify(event)).then(result => {
+        if (!result.ok) console.warn('Operational event could not be saved');
+      }).catch(() => console.warn('Operational event service unavailable'));
+    });
     const send = res.json.bind(res);
     res.json = (payload: unknown) => {
       if (!workspace.dirty || res.statusCode >= 400) return send(payload);

@@ -91,7 +91,7 @@ export class DocumentChunker {
       }
     }
 
-    return chunks;
+    return chunks.map(chunk => ({...chunk,fileType:doc.fileType}));
   }
 }
 

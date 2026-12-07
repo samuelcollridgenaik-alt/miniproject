@@ -37,7 +37,7 @@ export class ComparisonService {
         return {
           provider: providerId,
           model: p.defaultModel,
-          response: `Provider ${p.name} is unconfigured. Set your API key in your Account Settings to enable live comparisons.`,
+          response: `Provider ${p.name} is unconfigured. Contact the workspace operator to enable live comparisons.`,
           latencyMs: 0,
           success: false,
           error: 'Unconfigured API key',
@@ -65,10 +65,10 @@ export class ComparisonService {
         return {
           provider: providerId,
           model: p.defaultModel,
-          response: `Call failed: ${err.message}`,
+          response: 'Provider request failed.',
           latencyMs: 0,
           success: false,
-          error: err.message,
+          error: 'Provider unavailable',
         };
       }
     });

@@ -12,14 +12,15 @@ from argon2.exceptions import VerifyMismatchError
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, EmailStr, StringConstraints
+from starlette.concurrency import run_in_threadpool
+from pydantic import Field, BaseModel, ConfigDict, EmailStr, StringConstraints
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 
 from config import engine, web_settings
 from mail import Mailer
-from models import accounts, email_tokens, limits, sessions, workspaces
+from models import events, accounts, email_tokens, limits, sessions, workspaces
 
 origin, secure_cookie, gateway_secret = web_settings()
 mailer = Mailer(origin)
@@ -120,6 +121,7 @@ def account_for(db, request, lock=False):
     account = db.execute(statement).first()
     if not account:
         raise HTTPException(401, "Sign in required.")
+    request.state.account_id = account.id
     return account
 
 
@@ -141,9 +143,24 @@ def rate_limit(request, action, email=None, maximum=5):
         raise HTTPException(429, "Too many requests. Try again later.", headers={"Retry-After": str(900 - int(time.time()) % 900)})
 
 
+def record_event(db, kind, account_id, details):
+    db.execute(insert(events).values(id=str(uuid4()), occurred_at=now(), kind=kind, account_id=account_id, details=details))
+
+
+def record_auth_http(route, method, status, account_id):
+    try:
+        with engine.begin() as db:
+            record_event(db, "auth_request", account_id, {"route": route, "method": method, "status": status})
+    except Exception:
+        logger.error("Could not persist account request metric")
+
+
 @app.middleware("http")
 async def private_responses(request, call_next):
     response = await call_next(request)
+    route = getattr(request.scope.get("route"), "path", "")
+    if route.startswith("/api/auth/"):
+        await run_in_threadpool(record_auth_http, route, request.method, response.status_code, getattr(request.state, "account_id", None))
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -197,6 +214,7 @@ def request_email(payload: EmailInput, request: Request, background: BackgroundT
                         digest=digest(token), email=email, account_id=account, purpose=purpose,
                         expires_at=now() + timedelta(minutes=15),
                     ))
+                    record_event(db, "email_requested", account, {"purpose": purpose})
                     background.add_task(deliver, email, purpose, token)
     except IntegrityError:
         pass  # A simultaneous request already created the link.
@@ -226,6 +244,8 @@ def verify(payload: VerifyEmail, request: Request, _=Depends(browser)):
                 id=account_id, email=entry.email, name=payload.name, password_hash=password_hash,
                 role="student", created_at=now(),
             ))
+            record_event(db, "account_verified", account_id, {})
+            request.state.account_id = account_id
             db.execute(insert(workspaces).values(account_id=account_id, revision=0, data={}))
     except IntegrityError:
         raise HTTPException(400, "This link is invalid or expired.") from None
@@ -267,6 +287,8 @@ def login(payload: LoginInput, request: Request, response: Response, _=Depends(b
         db.execute(insert(sessions).values(
             digest=digest(token), account_id=current.id, expires_at=now() + session_duration,
         ))
+        record_event(db, "session_started", current.id, {})
+        request.state.account_id = current.id
     response.set_cookie(cookie_name, token, max_age=int(session_duration.total_seconds()),
                         secure=secure_cookie, httponly=True, samesite="lax", path="/")
     return {"success": True, "user": public_user(current)}
@@ -284,7 +306,11 @@ def logout(request: Request, response: Response, _=Depends(browser)):
         key = None
     if key:
         with engine.begin() as db:
+            owner = db.scalar(select(sessions.c.account_id).where(sessions.c.digest == key))
             db.execute(delete(sessions).where(sessions.c.digest == key))
+            if owner:
+                record_event(db, "session_ended", owner, {})
+                request.state.account_id = owner
     clear_cookie(response)
     return {"success": True}
 
@@ -312,6 +338,7 @@ def delete_account(payload: ConfirmPassword, request: Request, response: Respons
             raise HTTPException(403, "Password is incorrect.")
         db.execute(delete(email_tokens).where(email_tokens.c.email == account.email))
         db.execute(delete(accounts).where(accounts.c.id == account.id))
+        request.state.account_id = None
     clear_cookie(response)
     return {"success": True}
 
@@ -343,4 +370,33 @@ def save_workspace(payload: WorkspaceUpdate, request: Request, _=Depends(gateway
         ).values(revision=payload.revision + 1, data=payload.data))
         if changed.rowcount != 1:
             raise HTTPException(409, "Workspace changed during this request. Please retry.")
+    return {"success": True}
+
+
+class ProviderMetric(Input):
+    provider: Literal["gemini", "gemini-lite", "groq", "cognify-curriculum"]
+    model: Annotated[str, StringConstraints(max_length=100)]
+    success: bool
+    latencyMs: int = Field(ge=0)
+    promptTokens: int | None = Field(default=None, ge=0)
+    completionTokens: int | None = Field(default=None, ge=0)
+    totalTokens: int | None = Field(default=None, ge=0)
+
+
+class FeatureMetric(Input):
+    route: Annotated[str, StringConstraints(pattern=r"^[/a-zA-Z0-9:_-]{1,100}$")]
+    method: Literal["GET", "POST", "PATCH", "PUT", "DELETE", "HEAD"]
+    status: int = Field(ge=100, le=599)
+    providers: list[ProviderMetric] = Field(default_factory=list, max_length=64)
+    documentBytes: int | None = Field(default=None, ge=0)
+    workspaceBytes: int | None = Field(default=None, ge=0)
+
+
+@app.post("/internal/events")
+def feature_event(payload: FeatureMetric, request: Request, _=Depends(gateway)):
+    with engine.begin() as db:
+        owner = account_for(db, request).id
+        record_event(db, "feature_request", owner, payload.model_dump(exclude={"providers"}, exclude_none=True))
+        for metric in payload.providers:
+            record_event(db, "ai_request", owner, metric.model_dump(exclude_none=True))
     return {"success": True}

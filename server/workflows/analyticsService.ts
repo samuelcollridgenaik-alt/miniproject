@@ -11,7 +11,7 @@ export class AnalyticsService {
       return [];
     }
 
-    const topicStats: Record<string, { total: number; correct: number }> = {};
+    const topicStats: Record<string, { total: number; correct: number }> = Object.create(null);
 
     for (const attempt of attempts) {
       for (const item of attempt.items) {

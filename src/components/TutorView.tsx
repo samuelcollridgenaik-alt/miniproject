@@ -27,7 +27,6 @@ interface Props {
     id: string,
     patch: Partial<Conversation> | ((c: Conversation) => Partial<Conversation>),
   ) => void;
-  onSeedSample: () => void;
   onNavigateToDocuments: () => void;
   provider: LLMProviderId;
   onProvider: (provider: LLMProviderId) => void;
@@ -117,6 +116,7 @@ function Answer({
 }
 export function TutorView(p: Props) {
   const c = p.conversation;
+  const [partial,setPartial] = useState("");
   const [busy, setBusy] = useState(false);
   const [nearBottom, setNearBottom] = useState(true);
   const pending = useRef(false);
@@ -144,7 +144,7 @@ export function TutorView(p: Props) {
   const ask = async (query = c.draft) => {
     if (!query.trim() || pending.current) return;
     pending.current = true;
-    setBusy(true);
+    setBusy(true); setPartial("");
     setNearBottom(true);
     const id = crypto.randomUUID();
     const conversationId = c.id;
@@ -164,7 +164,8 @@ export function TutorView(p: Props) {
     try {
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
-        "x-preferred-provider": p.provider,
+        "Accept": "application/x-ndjson",
+        "X-Workspace-Owner": p.userId,
       };
       const response = await fetch("/api/tutor/ask", {
         method: "POST",
@@ -177,14 +178,26 @@ export function TutorView(p: Props) {
               : query,
           documentIdFilter: c.documentId || undefined,
           preferredProvider: p.provider,
+          history: c.turns.slice(-4).map(t => t.question + "\n" + (t.answer?.answer ?? "")).join("\n").slice(-6000),
         }),
       });
-      const data = await response.json();
-      if (!response.ok || !data.success || !data.data)
-        throw new Error(
-          data.error || "Unable to get an answer. Please try again.",
-        );
-      finish({ answer: data.data });
+      if (!response.ok || !response.body) throw Error("Could not start an answer. Check your document and retry.");
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = "", complete = false;
+      for (;;) {
+        const {value,done} = await reader.read();
+        if (done) break;
+        buffer += value;
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          const event = JSON.parse(line);
+          if (event.type === "delta") setPartial(previous => previous + event.text);
+          if (event.type === "error") throw Error(event.error);
+          if (event.type === "done") {finish({answer:event.data}); complete = true;}
+        }
+      }
+      if (!complete) throw Error("The connection closed before the answer was complete. Please retry.");
     } catch (error) {
       finish({
         error:
@@ -197,7 +210,7 @@ export function TutorView(p: Props) {
     } finally {
       clearTimeout(timeout);
       pending.current = false;
-      setBusy(false);
+      setBusy(false); setPartial("");
     }
   };
   const starters = [
@@ -256,8 +269,7 @@ export function TutorView(p: Props) {
             </div>
             {!p.documents.length && (
               <div className="welcome-notes">
-                Start with your own course notes, or{" "}
-                <button onClick={p.onSeedSample}>load sample MCA notes</button>.
+                <button onClick={p.onNavigateToDocuments}>Upload course notes</button> to find passages and ask questions.
               </div>
             )}
           </div>
@@ -285,7 +297,8 @@ export function TutorView(p: Props) {
                 )}
               </div>
             ))}
-            {busy && (
+            {busy && partial && <div className="whitespace-pre-wrap">{partial}</div>}
+            {busy && !partial && (
               <div className="thinking" role="status">
                 <Sparkles size={16} />
                 <span>Working through your question…</span>

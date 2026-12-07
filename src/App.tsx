@@ -33,17 +33,15 @@ export default function App() {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isModelSettingsOpen, setIsModelSettingsOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [activeProvider, setActiveProvider] = useState<LLMProviderId>(() => {
-    return (
-      (localStorage.getItem("cognify_preferred_provider") as LLMProviderId) ||
-      "cognify-curriculum"
-    );
-  });
-  const [theme, setTheme] = useState<"light" | "dark">(() => {
-    return (
-      (localStorage.getItem("cognify_theme") as "light" | "dark") || "dark"
-    );
-  });
+  const [activeProvider, setActiveProvider] = useState<LLMProviderId>("cognify-curriculum");
+  const [theme, setTheme] = useState<"light" | "dark">("dark");
+  const [needsOnboarding,setNeedsOnboarding] = useState(false);
+  const [settingsError,setSettingsError] = useState("");
+  async function savePreferences(patch: object) {
+    const response = await fetch("/api/workspace/preferences",{method:"PATCH",headers:{"Content-Type":"application/json","X-Workspace-Owner":accountId ?? ""},body:JSON.stringify(patch)});
+    if (!response.ok) {setSettingsError("Could not save preferences. Please retry."); return false;}
+    setSettingsError(""); return true;
+  }
   const [loadingInitial, setLoadingInitial] = useState(!hasEmailAction);
 
   useEffect(() => {
@@ -65,13 +63,13 @@ export default function App() {
     } else {
       root.classList.remove("dark");
     }
-    localStorage.setItem("cognify_theme", theme);
+
   }, [theme]);
 
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  const toggleTheme = async () => {
+    const next = theme === "dark" ? "light" : "dark";
+    if (await savePreferences({theme:next})) setTheme(next);
   };
-
   const fetchDiagnostics = async () => {
     if (!accountId) return;
     try {
@@ -92,11 +90,6 @@ export default function App() {
     } catch {
       setDocumentData((value) => value?.owner === accountId ? undefined : value);
     }
-  };
-
-  const handleSeedSample = async () => {
-    const response = await fetch("/api/seed-sample-doc", { method: "POST" });
-    if (response.ok) await fetchDocuments();
   };
 
   const handleLogout = () => {
@@ -135,20 +128,34 @@ export default function App() {
   }, [handlingEmail]);
 
   useEffect(() => {
-    if (accountId) void Promise.all([fetchDiagnostics(), fetchDocuments()]);
+    let active = true;
+    setNeedsOnboarding(false); setSettingsError("");
+    if (accountId) {
+      void Promise.all([fetchDiagnostics(), fetchDocuments()]);
+      fetch("/api/workspace/settings",{headers:{"X-Workspace-Owner":accountId}}).then(async response => {
+        if (!response.ok) throw Error();
+        const {preferences} = await response.json();
+        if (active) {setTheme(preferences.theme ?? "dark"); setActiveProvider(preferences.provider ?? "cognify-curriculum"); setNeedsOnboarding(!preferences.onboarded);}
+      }).catch(() => {if (active) setSettingsError("Could not load settings. Refresh to retry.");});
+    }
+    return () => {active = false;};
   }, [accountId]);
 
   if (handlingEmail || (!loadingInitial && !currentUser)) {
     return <LoginPage currentUser={null} onLoginSuccess={(user) => { setCurrentUser(user); setHandlingEmail(false); }} />;
   }
 
-  const handleSelectProvider = (provider: LLMProviderId) => {
-    setActiveProvider(provider);
-    localStorage.setItem("cognify_preferred_provider", provider);
+  const handleSelectProvider = async (provider: LLMProviderId) => {
+    if (await savePreferences({provider})) setActiveProvider(provider);
   };
 
   return (
     <div className="application-root">
+      {currentUser && settingsError && <div role="alert" className="storage-warning">{settingsError}</div>}
+      {currentUser && needsOnboarding && <aside className="flex flex-wrap items-center justify-between gap-2 border-b border-default bg-surface px-4 py-2 text-sm">
+        <span>Welcome, {currentUser.name}. Add your first course notes to start a grounded conversation.</span>
+        <button className="ui-button" onClick={async () => {setActiveTab("documents"); if(await savePreferences({onboarded:true})) setNeedsOnboarding(false);}}>Open Document Vault</button>
+      </aside>}
       {loadingInitial ? (
         <div className="workspace-loading" role="status">
           Opening Cognify workspace…
@@ -170,13 +177,11 @@ export default function App() {
             onAuth={() => setIsAuthOpen(true)}
             onSearch={() => setIsSearchOpen(true)}
             onSettings={() => setIsModelSettingsOpen(true)}
-            onSeed={() => handleSeedSample()}
           >
             {activeTab === "documents" && (
               <DocumentsView
                 documents={documents}
                 onRefresh={() => fetchDocuments()}
-                onSeedSample={() => handleSeedSample()}
               />
             )}
             {activeTab === "study" && (

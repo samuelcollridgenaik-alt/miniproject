@@ -16,7 +16,7 @@ database_url = make_url(required("COGNIFY_DATABASE_URL"))
 if database_url.drivername != "mysql+pymysql":
     raise RuntimeError("COGNIFY_DATABASE_URL must use mysql+pymysql")
 
-engine = create_engine(database_url, pool_pre_ping=True, isolation_level="READ COMMITTED")
+engine = create_engine(database_url, pool_pre_ping=True, hide_parameters=True, isolation_level="READ COMMITTED")
 
 
 def web_settings():

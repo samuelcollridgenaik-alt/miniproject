@@ -25,7 +25,6 @@ interface Props {
   onAuth: () => void;
   onSearch: () => void;
   onSettings: () => void;
-  onSeed: () => void;
   children: React.ReactNode;
 }
 export function Workspace(p: Props) {
@@ -54,6 +53,8 @@ export function Workspace(p: Props) {
     chat.create();
     tab("tutor");
   };
+  if (!chat.ready) return <main className="workspace-loading" role="status">{chat.storageError || "Loading your workspace…"}
+    {chat.storageError && <button className="ui-button" onClick={chat.retry}>Retry</button>}</main>;
   return (
     <div className="app-shell">
       <a className="skip-link" href="#workspace-main">
@@ -100,7 +101,7 @@ export function Workspace(p: Props) {
         />
         {chat.storageError && (
           <div role="alert" className="storage-warning">
-            {chat.storageError}
+            {chat.storageError} <button onClick={chat.retry}>Retry saving</button> <button onClick={chat.reload}>Reload saved conversations</button>
           </div>
         )}
         <main
@@ -115,7 +116,6 @@ export function Workspace(p: Props) {
                 documents={p.documents}
                 conversation={chat.current}
                 onUpdate={chat.update}
-                onSeedSample={p.onSeed}
                 onNavigateToDocuments={() => tab("documents")}
                 provider={p.provider}
                 onProvider={p.onProvider}

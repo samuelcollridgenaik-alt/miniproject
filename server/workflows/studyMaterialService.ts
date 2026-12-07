@@ -1,4 +1,5 @@
-import { QuizQuestion } from '../types.js';
+import {sourceCitation} from '../rag/source.js';
+import { DocumentChunk, QuizQuestion } from '../types.js';
 import { vectorStore } from '../rag/vectorStore.js';
 import { taskRouter } from '../orchestrator/taskRouter.js';
 import { localFlashcards, localSummary, localQuiz } from './localStudyMaterial.js';
@@ -21,6 +22,11 @@ export interface AcademicSummary {
   examFocusPoints: string[];
 }
 
+function validatedSource(index: unknown, chunks: DocumentChunk[]) {
+  if (typeof index !== 'number' || !Number.isInteger(index) || !chunks[index-1]) throw Error('Unsupported source reference.');
+  return sourceCitation(chunks[index-1]);
+}
+
 export class StudyMaterialService {
   /**
    * Generate comprehensive academic summary using Gemini
@@ -29,13 +35,9 @@ export class StudyMaterialService {
     let chunks = documentId ? vectorStore.getDocumentChunks(documentId) : vectorStore.getAllChunks();
     if (!chunks.length) throw new Error('Add course notes before generating a digest.');
     if (!apiKeyOverride && !CONFIG.gemini.apiKey && !CONFIG.groq.apiKey) return localSummary(chunks);
-    const isGeneric = chunks.length === 0;
-    const sampleChunks = isGeneric ? [] : chunks.slice(0, 10);
-    const docTitle = isGeneric ? 'MCA Systems & Computer Science Fundamentals' : chunks[0].documentTitle;
-
-    const excerpts = isGeneric
-      ? 'Virtual memory enables secondary storage to be addressed as main memory through paging (fixed blocks eliminating external fragmentation) and segmentation (variable logical units). Relational database transactions adhere to ACID properties (Atomicity, Consistency, Isolation, Durability) guaranteeing integrity under failures. Distributed consensus via Raft and Paxos coordinates distributed replicas and avoids split-brain partitions.'
-      : sampleChunks.map((c) => `[Page/Slide ${c.pageOrSlideNumber || c.chunkIndex + 1}]: ${c.text}`).join('\n\n');
+    const sampleChunks = chunks.slice(0, 10);
+    const docTitle = sampleChunks[0].documentTitle;
+    const excerpts = sampleChunks.map((chunk,i) => '[Source '+(i+1)+'] '+chunk.text).join('\n\n');
 
     const prompt = `You are an academic learning synthesizer. Based STRICTLY on the document excerpts below, produce an exhaustive, well-structured academic study summary.
 Document Title: "${docTitle}"
@@ -43,7 +45,7 @@ Document Title: "${docTitle}"
 EXCERPTS:
 ${excerpts}
 
-Respond ONLY with valid JSON in this exact structure:
+Use the integer sourceIndex of the supporting excerpt for each item. Respond ONLY with valid JSON in this exact structure:
 {
   "title": "Comprehensive Summary: ${docTitle}",
   "documentTitle": "${docTitle}",
@@ -52,7 +54,7 @@ Respond ONLY with valid JSON in this exact structure:
     {
       "concept": "Concept Name",
       "explanation": "Thorough technical explanation grounded in the text",
-      "citation": "[Doc: ${docTitle}, Page/Slide X]"
+      "sourceIndex": 1
     }
   ],
   "formulasOrRules": ["Rule or equation 1", "Rule or equation 2"],
@@ -67,27 +69,18 @@ Respond ONLY with valid JSON in this exact structure:
       apiKeyOverride,
     });
 
-    if (response.provider === 'cognify-curriculum') {
-      return localSummary(chunks);
-    }
 
     try {
       const cleaned = response.text.replace(/```json/g, '').replace(/```/g, '').trim();
-      const parsed: AcademicSummary = JSON.parse(cleaned);
-      return parsed;
-    } catch (err: any) {
-      // Fallback structured summary if parsing fails
-      return {
-        title: `Summary of ${docTitle}`,
-        documentTitle: docTitle,
-        overview: response.text.substring(0, 500),
-        coreConcepts: [
-          { concept: 'Key Subject Overview', explanation: response.text, citation: `[Doc: ${docTitle}]` },
-        ],
-        formulasOrRules: [],
-        examFocusPoints: ['Review full document text and quiz topics.'],
-      };
-    }
+      const parsed = JSON.parse(cleaned);
+      if (typeof parsed.overview !== 'string' || !Array.isArray(parsed.coreConcepts) || !parsed.coreConcepts.length ||
+          !Array.isArray(parsed.formulasOrRules) || !Array.isArray(parsed.examFocusPoints)) throw Error();
+      return {...parsed, documentTitle:docTitle, coreConcepts:parsed.coreConcepts.map((c: any) => {
+        if (typeof c.concept !== 'string' || typeof c.explanation !== 'string') throw Error();
+        return {concept:c.concept, explanation:c.explanation, citation:validatedSource(c.sourceIndex,sampleChunks)};
+      })};
+    } catch { throw Error('The model returned an invalid study summary.'); }
+
   }
 
   /**
@@ -97,13 +90,9 @@ Respond ONLY with valid JSON in this exact structure:
     let chunks = documentId ? vectorStore.getDocumentChunks(documentId) : vectorStore.getAllChunks();
     if (!chunks.length) throw new Error('Add course notes before generating flashcards.');
     if (!apiKeyOverride && !CONFIG.gemini.apiKey && !CONFIG.groq.apiKey) return localFlashcards(chunks, count);
-    const isGeneric = chunks.length === 0;
-    const sampleChunks = isGeneric ? [] : chunks.slice(0, 10);
-    const docTitle = isGeneric ? 'MCA Systems & Computer Science Fundamentals' : chunks[0].documentTitle;
-
-    const excerpts = isGeneric
-      ? 'Virtual memory enables secondary storage to be addressed as main memory through paging (fixed blocks eliminating external fragmentation) and segmentation (variable logical units). Relational database transactions adhere to ACID properties (Atomicity, Consistency, Isolation, Durability) guaranteeing integrity under failures. Distributed consensus via Raft and Paxos coordinates distributed replicas and avoids split-brain partitions.'
-      : sampleChunks.map((c) => `[Location: Page/Slide ${c.pageOrSlideNumber || c.chunkIndex + 1}]: ${c.text}`).join('\n\n');
+    const sampleChunks = chunks.slice(0, 10);
+    const docTitle = sampleChunks[0].documentTitle;
+    const excerpts = sampleChunks.map((chunk,i) => '[Source '+(i+1)+'] '+chunk.text).join('\n\n');
 
     const prompt = `Create exactly ${count} high-yield academic flashcards from the course material below.
 Document: "${docTitle}"
@@ -113,14 +102,14 @@ ${excerpts}
 
 Format each card with a targeted question/prompt on the front and a concise, rigorous explanation on the back, with a relevant topic tag and authentic page citation.
 
-Respond ONLY with valid JSON in this exact structure:
+Use the integer sourceIndex of the supporting excerpt for each item. Respond ONLY with valid JSON in this exact structure:
 {
   "flashcards": [
     {
       "front": "What is ...?",
       "back": "Detailed definition and explanation ...",
       "topicTag": "Topic Name",
-      "citation": "[Doc: ${docTitle}, Page/Slide X]"
+      "sourceIndex": 1
     }
   ]
 }`;
@@ -133,20 +122,18 @@ Respond ONLY with valid JSON in this exact structure:
       apiKeyOverride,
     });
 
-    if (response.provider === 'cognify-curriculum') {
-      return localFlashcards(chunks, count);
-    }
 
     try {
       const cleaned = response.text.replace(/```json/g, '').replace(/```/g, '').trim();
       const data = JSON.parse(cleaned);
-      const cards: Flashcard[] = (data.flashcards || []).map((c: any, idx: number) => ({
+      const cards: Flashcard[] = (data.flashcards || []).filter((c:any) => typeof c.front === 'string' && c.front.trim() && typeof c.back === 'string' && c.back.trim()).slice(0,count).map((c: any, idx: number) => ({
         id: `card_${Date.now()}_${idx}`,
-        front: c.front || 'Question',
-        back: c.back || 'Answer',
+        front: c.front,
+        back: c.back,
         topicTag: c.topicTag || 'General',
-        citation: c.citation || `[Doc: ${docTitle}]`,
+        citation: validatedSource(c.sourceIndex,sampleChunks),
       }));
+      if (!cards.length) throw Error('No supported flashcards.');
       return cards;
     } catch (err: any) {
       throw new Error(`Failed to parse generated flashcards: ${err.message}`);
@@ -159,15 +146,11 @@ Respond ONLY with valid JSON in this exact structure:
   public async generateQuiz(documentId?: string, count: number = 5, apiKeyOverride?: string): Promise<QuizQuestion[]> {
     let chunks = documentId ? vectorStore.getDocumentChunks(documentId) : vectorStore.getAllChunks();
     if (!chunks.length) throw new Error('Add course notes before generating a quiz.');
-    count = Math.max(1, Math.min(8, Math.floor(count) || 5));
+    count = Math.max(1, Math.min(20, Math.floor(count) || 5));
     if (!apiKeyOverride && !CONFIG.gemini.apiKey && !CONFIG.groq.apiKey) return localQuiz(chunks, count);
-    const isGeneric = chunks.length === 0;
-    const sampleChunks = isGeneric ? [] : chunks.slice(0, 8);
-    const docTitle = isGeneric ? 'MCA Systems & Computer Science Fundamentals' : (chunks[0]?.documentTitle || 'Course Material');
-
-    const excerpts = isGeneric
-      ? 'Virtual memory enables secondary storage to be addressed as main memory through paging (fixed blocks eliminating external fragmentation) and segmentation (variable logical units). Relational database transactions adhere to ACID properties (Atomicity, Consistency, Isolation, Durability) guaranteeing integrity under failures. Distributed consensus via Raft and Paxos coordinates distributed replicas and avoids split-brain partitions.'
-      : sampleChunks.map((c) => `[Doc: ${c.documentTitle}, Page/Slide ${c.pageOrSlideNumber || c.chunkIndex + 1}]: ${c.text}`).join('\n\n');
+    const sampleChunks = chunks.slice(0, 10);
+    const docTitle = sampleChunks[0].documentTitle;
+    const excerpts = sampleChunks.map((chunk,i) => '[Source '+(i+1)+'] '+chunk.text).join('\n\n');
 
     const prompt = `Generate an assessment quiz containing exactly ${count} multiple-choice academic questions grounded in the following course material.
 Material excerpts:
@@ -182,7 +165,7 @@ RULES:
 6. Set difficulty to "easy", "medium", or "hard".
 7. Cite the exact source passage.
 
-Respond ONLY with valid JSON in this exact format:
+Use the integer sourceIndex of the supporting excerpt for each item. Respond ONLY with valid JSON in this exact format:
 {
   "questions": [
     {
@@ -197,7 +180,7 @@ Respond ONLY with valid JSON in this exact format:
       "explanation": "Option B is correct because ...",
       "topicTag": "Topic Name",
       "difficulty": "medium",
-      "citation": "[Doc: ${docTitle}, Page/Slide 1]"
+      "sourceIndex": 1
     }
   ]
 }`;
@@ -210,9 +193,6 @@ Respond ONLY with valid JSON in this exact format:
       apiKeyOverride,
     });
 
-    if (response.provider === 'cognify-curriculum') {
-      return localQuiz(chunks, count);
-    }
 
     try {
       const cleaned = response.text.replace(/```json/g, '').replace(/```/g, '').trim();
@@ -244,10 +224,10 @@ Respond ONLY with valid JSON in this exact format:
           question: q.question,
           options: formattedOptions,
           correctAnswer: validAnswer,
-          explanation: q.explanation || 'Verified from course reading material.',
+          explanation: typeof q.explanation === 'string' ? q.explanation : '',
           topicTag: q.topicTag || 'Core Subject',
           difficulty: (['easy', 'medium', 'hard'].includes(q.difficulty) ? q.difficulty : 'medium'),
-          citation: q.citation || `[Doc: ${docTitle}]`,
+          citation: validatedSource(q.sourceIndex,sampleChunks),
         });
       }
 

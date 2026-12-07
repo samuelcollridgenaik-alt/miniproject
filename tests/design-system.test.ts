@@ -23,7 +23,6 @@ const pages = [
     React.createElement(DocumentsView, {
       documents: [],
       onRefresh: noop,
-      onSeedSample: noop,
     }),
   ],
   ["study", React.createElement(StudyMaterialView, { documents: [] })],

@@ -91,13 +91,15 @@ export interface ExecutionLog {
   model: string;
   latencyMs: number;
   success: boolean;
-  promptSnippet: string;
+  promptSnippet?: string;
   responseSnippet?: string;
   error?: string;
   usage?: LLMUsage;
 }
 
 export interface DocumentMetadata {
+  sha256?: string;
+  subjectId?: string;
   id: string;
   userId?: string;
   title: string;
@@ -111,6 +113,9 @@ export interface DocumentMetadata {
 }
 
 export interface DocumentChunk {
+  fileType?: DocumentMetadata["fileType"];
+  lexical?: Record<string,number>;
+  embeddingModel?: string;
   id: string;
   documentId: string;
   documentTitle: string;
@@ -170,6 +175,7 @@ export interface QuizAttemptItem {
 }
 
 export interface QuizAttempt {
+  quizId?: string;
   id: string;
   userId?: string;
   quizTitle: string;
@@ -230,8 +236,8 @@ export interface StudyPlanDay {
   dailyStudyMinutes: number;
   focusTopics: {
     topic: string;
-    currentMastery: number;
-    targetMastery: number;
+    currentMastery: number | null;
+    targetMastery: number | null;
     allocatedMinutes: number;
     activityType:
       | "conceptual_revision"

@@ -1,3 +1,4 @@
+import {sourceCitation} from './source.js';
 import { DocumentChunk, RetrievalResult } from '../types.js';
 import { geminiAdapter } from '../orchestrator/geminiAdapter.js';
 import { CONFIG } from '../config.js';
@@ -7,44 +8,14 @@ export class VectorStore {
   /**
    * Deterministic Term-Frequency / Lexical Vectorizer for fallback
    */
-  private createLocalVector(text: string, vocabulary: string[]): number[] {
-    const clean = text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
-    const tokens = clean.split(/\s+/).filter((t) => t.length > 2);
-    const counts = new Map<string, number>();
-
-    for (const t of tokens) {
-      counts.set(t, (counts.get(t) || 0) + 1);
-    }
-
-    const vector: number[] = new Array(vocabulary.length).fill(0);
-    for (let i = 0; i < vocabulary.length; i++) {
-      const term = vocabulary[i];
-      if (counts.has(term)) {
-        // Log-normalized term frequency
-        vector[i] = 1 + Math.log(counts.get(term)!);
-      }
-    }
-
-    // Unit normalize
-    const norm = Math.sqrt(vector.reduce((sum, v) => sum + v * v, 0));
-    if (norm > 0) {
-      for (let i = 0; i < vector.length; i++) {
-        vector[i] /= norm;
-      }
-    }
-    return vector;
-  }
-
-  private buildVocabulary(): string[] {
-    const vocabSet = new Set<string>();
-    for (const chunk of this.getAllChunks()) {
-      const clean = chunk.text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
-      const words = clean.split(/\s+/).filter((w) => w.length > 2);
-      for (const w of words) {
-        vocabSet.add(w);
-      }
-    }
-    return Array.from(vocabSet).sort();
+  private lexicalVector(text: string) {
+    const weights: Record<string,number> = Object.create(null);
+    for (const term of text.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? []) weights[term] = (weights[term] ?? 0) + 1;
+    const terms = Object.keys(weights);
+    let norm = 0;
+    for (const term of terms) {weights[term] = 1+Math.log(weights[term]); norm += weights[term] ** 2;}
+    for (const term of terms) weights[term] /= Math.sqrt(norm);
+    return weights;
   }
 
   /**
@@ -69,16 +40,20 @@ export class VectorStore {
   /**
    * Add and index chunks
    */
-  public async addChunks(chunks: DocumentChunk[]): Promise<void> {
+  public async addChunks(chunks: DocumentChunk[], progress?: (count:number) => void): Promise<void> {
     const workspace = currentWorkspace();
+    let indexed = 0;
     for (const chunk of chunks) {
+      chunk.lexical = this.lexicalVector(chunk.text);
       if (geminiAdapter.isConfigured()) {
         try {
           chunk.embedding = (await geminiAdapter.generateEmbedding(chunk.text)) ?? undefined;
+          if (chunk.embedding) chunk.embeddingModel = CONFIG.gemini.embeddingModel;
         } catch {
           // Lexical retrieval remains available when embedding fails.
         }
       }
+      progress?.(++indexed);
     }
     workspace.data.chunks = [...this.getAllChunks(), ...chunks];
     workspace.dirty = true;
@@ -123,26 +98,14 @@ export class VectorStore {
 
     const scored: Array<{ chunk: DocumentChunk; similarity: number }> = [];
 
-    if (isRealEmbedding && queryEmbedding) {
-      for (const chunk of candidateChunks) {
-        const chunkEmb = chunk.embedding;
-        if (chunkEmb && chunkEmb.length === queryEmbedding.length) {
-          const sim = this.cosineSimilarity(queryEmbedding, chunkEmb);
-          scored.push({ chunk, similarity: sim });
-        } else {
-          // If chunk lacked real embedding, compute on the fly or score via fallback
-          scored.push({ chunk, similarity: 0.1 });
-        }
-      }
-    } else {
-      // Local TF-IDF Vectorizer
-      const vocab = this.buildVocabulary();
-      const queryVec = this.createLocalVector(query, vocab);
-
-      for (const chunk of candidateChunks) {
-        const chunkVec = this.createLocalVector(chunk.text, vocab);
-        const sim = this.cosineSimilarity(queryVec, chunkVec);
-        scored.push({ chunk, similarity: sim });
+    const queryWeights = Object.entries(this.lexicalVector(query));
+    for (const chunk of candidateChunks) {
+      if (isRealEmbedding && queryEmbedding && chunk.embedding?.length === queryEmbedding.length && chunk.embeddingModel === CONFIG.gemini.embeddingModel) {
+        scored.push({chunk,similarity:this.cosineSimilarity(queryEmbedding,chunk.embedding)});
+      } else {
+        const lexical = chunk.lexical ?? this.lexicalVector(chunk.text);
+        const similarity = queryWeights.reduce((sum,[term,weight]) => sum + weight * (Object.hasOwn(lexical,term) ? lexical[term] : 0),0);
+        scored.push({chunk,similarity});
       }
     }
 
@@ -152,14 +115,7 @@ export class VectorStore {
     const topResults = scored.slice(0, topK);
 
     return topResults.map(({ chunk, similarity }) => {
-      const pageOrSlideLabel = chunk.pageOrSlideNumber
-        ? (chunk.documentTitle.toLowerCase().includes('slide') || chunk.documentTitle.toLowerCase().includes('ppt')
-            ? `Slide ${chunk.pageOrSlideNumber}`
-            : `Page ${chunk.pageOrSlideNumber}`)
-        : `Chunk #${chunk.chunkIndex + 1}`;
-
-      const citation = `[Doc: "${chunk.documentTitle}", ${pageOrSlideLabel}]`;
-
+      const citation = sourceCitation(chunk);
       return {
         chunk,
         similarityScore: Math.round(similarity * 1000) / 1000,

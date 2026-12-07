@@ -39,3 +39,12 @@ workspaces = Table(
     Column("revision", Integer, nullable=False),
     Column("data", JSON, nullable=False),
 )
+
+events = Table(
+    "operational_events", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("account_id", ForeignKey("accounts.id", ondelete="CASCADE"), index=True),
+    Column("occurred_at", DateTime, nullable=False, index=True),
+    Column("kind", String(32), nullable=False),
+    Column("details", JSON, nullable=False),
+)

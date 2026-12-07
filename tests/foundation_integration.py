@@ -1,4 +1,5 @@
 """Exercise the real gateway, FastAPI, MySQL and SMTP stack created by Compose."""
+from academic_integration import before_restart, after_restart
 import http.cookiejar
 import json
 import os
@@ -24,7 +25,7 @@ class Client:
     def call(self, path, method="GET", data=None, status=200, headers=None):
         url = path if path.startswith("http") else BASE + path
         request = urllib.request.Request(
-            url, method=method, data=None if data is None else json.dumps(data).encode(),
+            url, method=method, data=data if isinstance(data, bytes) or data is None else json.dumps(data).encode(),
             headers={"Origin": BASE, "Content-Type": "application/json", **(headers or {})},
         )
         try:
@@ -97,10 +98,12 @@ def main():
     })["document"]
     assert bob.call("/api/documents", headers={"x-user-id": alice_id})["documents"] == []
     bob.call("/api/documents/" + document["id"], "DELETE", status=404)
+    academic_state = before_restart(alice,bob)
     compose("restart", "auth", "web")
     compose("--profile", "dev", "up", "-d", "--wait")
     assert alice.call("/api/auth/me")["user"]["id"] == alice_id
-    assert alice.call("/api/documents")["documents"][0]["id"] == document["id"]
+    assert any(d["id"] == document["id"] for d in alice.call("/api/documents")["documents"])
+    after_restart(alice,academic_state)
 
     alice.call("/api/auth/account", "PATCH", {"name": "Updated Name"})
     assert alice.call("/api/auth/me")["user"]["name"] == "Updated Name"

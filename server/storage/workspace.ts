@@ -10,6 +10,13 @@ interface StudyMaterial {
 }
 
 export interface WorkspaceData {
+  quizzes?: import('../workflows/practice.js').Quiz[];
+  reviews?: import('../workflows/practice.js').CardReview[];
+  subjects?: {id: string; name: string}[];
+  preferences?: {theme?: 'dark' | 'light'; provider?: string; onboarded?: boolean};
+  chat?: {version: number; value: unknown};
+  timer?: { mode: 'work' | 'break'; remaining: number; started: number | null };
+  focusSessions?: {completedAt: number; durationSeconds: number}[];
   documents?: DocumentMetadata[];
   chunks?: DocumentChunk[];
   quizAttempts?: QuizAttempt[];
@@ -22,6 +29,7 @@ export interface WorkspaceContext {
   revision: number;
   data: WorkspaceData;
   dirty?: boolean;
+  aiEvents?: {provider: string; model: string; success: boolean; latencyMs: number; promptTokens?: number; completionTokens?: number; totalTokens?: number}[];
 }
 
 export const workspaceContext = new AsyncLocalStorage<WorkspaceContext>();

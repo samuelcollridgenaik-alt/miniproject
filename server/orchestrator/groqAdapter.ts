@@ -65,8 +65,6 @@ export class GroqLlamaAdapter implements LLMProvider {
         model: this.defaultModel,
         latencyMs: 0,
         success: false,
-        promptSnippet: prompt.substring(0, 100),
-        error: err,
       });
       throw new Error(err);
     }
@@ -140,8 +138,6 @@ export class GroqLlamaAdapter implements LLMProvider {
         model: activeModel,
         latencyMs,
         success: true,
-        promptSnippet: prompt.substring(0, 100),
-        responseSnippet: outputText.substring(0, 100),
         usage,
       });
 
@@ -161,8 +157,6 @@ export class GroqLlamaAdapter implements LLMProvider {
         model: activeModel,
         latencyMs,
         success: false,
-        promptSnippet: prompt.substring(0, 100),
-        error: err?.message || String(err),
       });
       throw new Error(`Groq generation failed: ${err?.message || err}`);
     }
