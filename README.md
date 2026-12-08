@@ -74,7 +74,7 @@ umask 077
 cp .env.example .env
 ```
 
-Set COGNIFY_DOMAIN and its matching HTTPS COGNIFY_ORIGIN in .env. Generate all three database/gateway secrets independently with `openssl rand -hex 32`. Configure the verified SMTP sender, relay, TLS mode and credentials. Configure only the providers and models that the account can access. Keep .env on the deployment host. Run the following from the checkout.
+Set COGNIFY_DOMAIN to the public hostname. The production overlay derives the HTTPS origin for both services from this value. Generate all three database/gateway secrets independently with `openssl rand -hex 32`. Configure the verified SMTP sender, relay, TLS mode and credentials. Configure only the providers and models that the account can access. Keep .env on the deployment host. Run the following from the checkout.
 
 ```sh
 export COMPOSE_FILE=compose.yaml:compose.production.yaml
@@ -86,6 +86,12 @@ docker compose exec -T auth python manage.py set-role operator@your-domain.tld a
 ```
 
 Run `docker compose exec -T auth python manage.py prune` daily. Health checks probe MySQL, FastAPI and Express. Staff access Support & operations in the sidebar. Support can triage tickets and feedback. Administrators can manage account access, entitlements, announcements, usage and the audit log. Both plans are operator-assigned. Daily counters reserve admitted study and upload requests before processing, including failures. Configure caps and the per-file limit in .env. A blank pricing map leaves estimated costs unavailable. Costs include only reported usage from priced models.
+
+### Privacy and account deletion
+
+Students can remove individual documents from the vault or open Account settings, select Delete account and confirm their password. Account deletion revokes sessions and removes the live account, workspace, vectors and owned support cases. Support staff can read messages submitted to the service desk. The CRM shows operational measures and account metadata. When external AI is enabled, the relevant inputs can be sent to the configured providers, including retrieved passages for generation, text for embeddings and WAV recordings for transcription. Operators should disclose the enabled providers and their retention terms to students.
+
+Backups can contain previously deleted records until their retention period expires. Before reopening a recovered database, reconcile deletions and suspensions made after the backup and invalidate restored sessions and outstanding email tokens.
 
 ### Back up and restore
 

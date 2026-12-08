@@ -3,11 +3,14 @@ services:
     restart: unless-stopped
   auth:
     restart: unless-stopped
+    environment:
+      COGNIFY_ORIGIN: https://${COGNIFY_DOMAIN:?Set the public hostname}
   web:
     restart: unless-stopped
     ports: !reset []
     networks: [default, ingress]
     environment:
+      COGNIFY_ORIGIN: https://${COGNIFY_DOMAIN:?Set the public hostname}
       COGNIFY_TRUST_PROXY: 172.29.243.2
   edge:
     image: caddy:2-alpine
