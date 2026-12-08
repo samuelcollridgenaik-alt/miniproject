@@ -103,7 +103,7 @@ export const ragPipeline = {
         locationKind:
           r.chunk.fileType === "pptx"
             ? "Slide"
-            : r.chunk.fileType === "txt"
+            : r.chunk.fileType && r.chunk.fileType !== "pdf"
               ? "Section"
               : "Page",
         quoteSnippet: r.chunk.text.slice(0, 160),

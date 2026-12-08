@@ -42,3 +42,7 @@ export const CONFIG = {
     url: process.env.BACKEND_PYTHON_URL || 'http://localhost:8000',
   },
 };
+
+for (const model of [CONFIG.gemini.model,CONFIG.geminiLite.model,CONFIG.gemini.embeddingModel,CONFIG.groq.model]) {
+  if(!/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}$/.test(model))throw Error('Invalid provider model identifier.');
+}

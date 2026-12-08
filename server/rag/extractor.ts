@@ -1,3 +1,4 @@
+import {recognizePng,transcribeWav,MediaUnavailable} from "./media.js";
 import path from "node:path";
 import yauzl from "yauzl";
 import { XMLParser } from "fast-xml-parser";
@@ -8,7 +9,7 @@ export interface ExtractedPage {
 }
 export interface ExtractedDocument {
   title: string;
-  fileType: "pdf" | "pptx" | "txt";
+  fileType: "pdf" | "pptx" | "txt" | "png" | "wav";
   pages: ExtractedPage[];
   fullText: string;
   totalCharacters: number;
@@ -208,12 +209,16 @@ export class DocumentExtractor {
   async extract(buffer: Buffer, fileName: string) {
     const ext = path.extname(fileName).toLowerCase();
     try {
+      if (ext === ".png" || ext === ".wav") {
+        const text=ext===".png"?await recognizePng(buffer):await transcribeWav(buffer);
+        return result(fileName,ext===".png"?"png":"wav",[{pageOrSlideNumber:1,text}],1);
+      }
       if (ext === ".pdf") return await this.extractPdf(buffer, fileName);
       if (ext === ".pptx") return await this.extractPptx(buffer, fileName);
       if (ext === ".txt") return this.extractTxt(buffer, fileName);
       throw new DocumentInputError("Choose a PDF, PPTX or TXT file.");
     } catch (error) {
-      if (error instanceof DocumentInputError) throw error;
+      if (error instanceof MediaUnavailable || error instanceof DocumentInputError) throw error;
       throw new DocumentInputError(
         "This file could not be read. Check its format or export it again.",
       );

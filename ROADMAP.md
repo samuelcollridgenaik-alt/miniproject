@@ -14,21 +14,21 @@
 
 - [ ] Preserve and verify live tutor, citations, upload and study workflows against configured providers.
 - [x] Persist conversation history, add server-owned quiz questions and grading, prioritize weak topics and restore saved plans.
-- [ ] Add image and scan OCR, audio transcription and validated file ingestion.
+- [x] Add image and scan OCR, audio transcription and validated file ingestion.
 - [ ] Make embeddings configurable, evaluate sentence-transformer retrieval, and move vectors to a tenant-scoped persistent index. Adopt LangChain where it improves orchestration.
 - [x] Persist spaced flashcard reviews, focus sessions, server-graded attempts and learning progress.
 
 ## Phase 3 · Admin CRM
 
-- [ ] Separate administrative and support views and define permissions for each action.
+- [x] Separate administrative and support views and define permissions for each action.
 - [x] Record account/session events, feature usage, AI requests, status codes and storage usage.
-- [ ] Add staff user search, pagination and account status management.
-- [ ] Add tickets, feedback, announcements and subscription records.
+- [x] Add staff user search, pagination and account status management.
+- [x] Add tickets, feedback, announcements and operator-assigned plan entitlements.
 - [ ] Report registration, retention, actual provider usage and costs, storage and service health from persisted evidence. Show empty states for missing data.
 
 ## Phase 4 · User experience
 
-- [ ] Ship a professional landing page and unify existing workspace, account and CRM components.
+- [x] Ship a professional landing page and unify existing workspace, account and CRM components.
 - [x] Verify signup, onboarding, tutor use, browser refresh and mobile width in Chromium.
 - [ ] Complete a full keyboard and assistive-technology review.
 

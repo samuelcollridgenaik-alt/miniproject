@@ -1,0 +1,11 @@
+{$COGNIFY_DOMAIN} {
+    encode gzip
+    header Strict-Transport-Security "max-age=31536000"
+    header X-Frame-Options DENY
+    request_body {
+        max_size 27MB
+    }
+    reverse_proxy web:3000 {
+        flush_interval -1
+    }
+}

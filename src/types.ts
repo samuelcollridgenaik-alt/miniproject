@@ -38,7 +38,7 @@ export interface DocumentMeta {
   id: string;
   title: string;
   fileName: string;
-  fileType: "pdf" | "pptx" | "txt";
+  fileType: "pdf" | "pptx" | "txt" | "png" | "wav";
   fileSizeBytes: number;
   uploadedAt: string;
   totalChunks: number;

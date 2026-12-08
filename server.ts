@@ -14,6 +14,7 @@ import { vectorStore } from './server/rag/vectorStore.js';
 import { ragPipeline } from './server/rag/ragPipeline.js';
 import { storage } from './server/storage/db.js';
 import { checkOrigin, loadWorkspace, proxyAuth, proxyService, quota } from './server/auth/gateway.js';
+import {MediaUnavailable,ocrEnabled} from './server/rag/media.js';
 import { beginIndex, readIndex } from './server/rag/indexProgress.js';
 import { grade, publicQuiz } from './server/workflows/practice.js';
 import { academicRoutes } from './server/workflows/academicRoutes.js';
@@ -74,6 +75,7 @@ app.get('/api/diagnostics', async (req: Request, res: Response) => {
   }
 });
 
+app.get('/api/documents/capabilities',(_req,res)=>res.json({ocr:ocrEnabled,audio:Boolean(CONFIG.groq.apiKey),maxMiB:uploadMiB}));
 app.get('/api/documents', (req: Request, res: Response) => {
   const user = getAuthUser(req);
   const docs = storage.getDocuments(user?.id);
@@ -124,6 +126,7 @@ app.post('/api/documents/upload', beginIndex, upload.single('file'), async (req:
       chunksCreated: chunks.length,
     });
   } catch (err: any) {
+    if (err instanceof MediaUnavailable) return res.status(503).json({error:err.message});
     if (err instanceof DocumentInputError) return res.status(422).json({error:err.message});
     console.error('Document ingestion failed');
     res.status(500).json({ success: false, error: 'The operation could not be completed.' });

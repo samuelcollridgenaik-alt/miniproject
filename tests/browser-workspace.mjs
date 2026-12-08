@@ -1,3 +1,4 @@
+import {execFileSync} from "node:child_process";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { chromium } from "playwright";
@@ -85,6 +86,24 @@ try {
   await saved;
   await page.reload();
   await page.getByText(/Course excerpts · 1/).waitFor();
+  await page.getByRole("button",{name:"Course Notes & Vault",exact:true}).click();
+  const png=await page.evaluate(()=>{
+    const c=document.createElement("canvas"); c.width=980;c.height=100;
+    const ctx=c.getContext("2d");ctx.fillStyle="white";ctx.fillRect(0,0,980,100);ctx.fillStyle="black";ctx.font="36px sans-serif";ctx.fillText("Durability preserves committed database updates.",20,60);return c.toDataURL().split(",")[1];
+  });
+  await page.getByLabel("Upload course document").setInputFiles({name:"OCR-notes.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")});
+  await page.getByRole("button",{name:"Delete OCR-notes"}).waitFor();
+  await page.getByRole("button",{name:"Support & operations",exact:true}).click();
+  await page.getByLabel("Subject",{exact:true}).fill("Browser support request");
+  await page.getByLabel("Message",{exact:true}).fill("Please help with my account.");
+  await page.getByRole("button",{name:"Send request",exact:true}).click();
+  await page.getByRole("button",{name:/Browser support request/}).waitFor();
+  execFileSync("docker",["compose","exec","-T","auth","python","manage.py","set-role",email,"administrator"]);
+  await page.reload();
+  await page.getByRole("button",{name:"Support & operations",exact:true}).click();
+  await page.getByRole("heading",{name:"Administration",exact:true}).waitFor();
+  await page.getByText("Registered accounts",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Academic AI Tutor",exact:true}).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByLabel("Message Cognify").waitFor();
   assert.ok(

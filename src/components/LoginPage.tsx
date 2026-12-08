@@ -211,6 +211,7 @@ export function LoginPage({ currentUser, onLoginSuccess, onLogout, isModal, onCl
       aria-label={isModal ? "Account settings" : undefined}
       className={isModal ? "fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" : "ui-auth-page"}
     >
+      {!isModal && <header className="w-full max-w-md px-3 py-6"><p className="text-sm font-semibold">Cognify AI</p><h2 className="mt-3 text-3xl font-semibold">Study from your own course material.</h2><p className="mt-3 text-muted">Ask questions with source citations, review flashcards and track your progress in a private academic workspace.</p></header>}
       <div className="ui-dialog-panel grid w-full max-w-md gap-5 rounded-xl border border-default bg-surface p-6 text-primary shadow-xl">
         <div className="flex items-center gap-3">
           <BrainCircuit aria-hidden="true" className="text-accent" />

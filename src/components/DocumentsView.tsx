@@ -14,6 +14,9 @@ interface Props {
   onRefresh: () => void;
 }
 export function DocumentsView({ documents, onRefresh }: Props) {
+  const [media,setMedia]=useState({ocr:false,audio:false,maxMiB:25});
+  useEffect(()=>{let active=true;apiJson<typeof media>("/api/documents/capabilities").then(v=>{if(active)setMedia(v);}).catch(()=>{});return()=>{active=false;};},[]);
+  const accepted=[".pdf",".pptx",".txt",...(media.ocr?[".png"]:[]),...(media.audio?[".wav"]:[])];
   const [pendingDelete, setPendingDelete] = useState<DocumentMeta | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<"upload" | "paste">("upload");
@@ -102,10 +105,10 @@ export function DocumentsView({ documents, onRefresh }: Props) {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (!/\.(pdf|pptx|txt)$/i.test(file.name) || file.size > 25 * 1024 * 1024) {
+    if (!accepted.some(ext=>file.name.toLowerCase().endsWith(ext)) || file.size > media.maxMiB * 1024 * 1024) {
       setNotice({
         tone: "error",
-        text: "Choose a PDF, PPTX or TXT file of 25 MB or smaller.",
+        text: "Choose a supported file up to "+media.maxMiB+" MiB.",
       });
       return;
     }
@@ -198,15 +201,14 @@ export function DocumentsView({ documents, onRefresh }: Props) {
             />
             <h2>Add your course material</h2>
             <p>
-              PDF, PPTX and TXT · up to 25 MB. Page and slide references are
-              retained when available.
+              {accepted.join(", ")} · up to {media.maxMiB} MiB. {media.ocr?"English OCR runs locally on PNG scans.":"Image OCR unavailable."} {media.audio?"WAV uploads are sent to Groq for transcription.":"Audio transcription unavailable."}
             </p>
             <label className="ui-button relative cursor-pointer">
               <Plus size={16} aria-hidden="true" />
               {busy ? "Indexing document…" : "Choose a file"}
               <input
                 type="file"
-                accept=".pdf,.pptx,.txt"
+                accept={accepted.join(",")}
                 aria-label="Upload course document"
                 disabled={busy}
                 onChange={upload}

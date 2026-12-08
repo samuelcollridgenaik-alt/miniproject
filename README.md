@@ -61,4 +61,53 @@ Before deploying to production, configure encrypted MySQL backups with point-in-
 
 Configure Gemini or Groq credentials in the private environment and use model IDs available to that account. Run `node --import tsx tests/live-provider-smoke.ts` to send a small test passage to each configured provider. This opt-in check can incur provider usage. The CI suite uses genuine document extraction and local retrieval for deterministic grounding checks. It also verifies the failure response of an unconfigured remote model.
 
-The workspace stores its academic records in MySQL and uses a 12 MiB per-account snapshot limit. The document vault accepts UTF-8 text, text-based PDFs and PPTX slide decks up to 25 MiB, subject to parser and workspace limits. The focus timer and study planner use server time. Quiz keys remain on the server until the attempt is graded. Provider-reported token counts are nullable when unavailable.
+Growing academic collections and vectors are persisted as tenant-owned MySQL rows; legacy collections migrate transactionally on the next successful write. The document vault accepts UTF-8 text, text-based PDFs and PPTX slide decks up to 25 MiB, subject to configured upload and parser limits. The focus timer and study planner use server time. Quiz keys remain on the server until the attempt is graded. Provider-reported token counts are nullable when unavailable.
+
+## Launch on a persistent Linux host
+
+Use Docker Engine with Compose 2.24.4 or newer and a persistent disk. Point your hostname to the host, permit inbound TCP 80/443 and restrict SSH to operators. Caddy obtains and renews TLS certificates. Only Caddy publishes ports. Use a host where the ingress subnet in compose.production.yaml is available.
+
+```sh
+git clone --branch codex/cognify-academic-workspace https://github.com/samuelcollridgenaik-alt/miniproject.git
+cd miniproject
+umask 077
+cp .env.example .env
+```
+
+Set COGNIFY_DOMAIN and its matching HTTPS COGNIFY_ORIGIN in .env. Generate all three database/gateway secrets independently with `openssl rand -hex 32`. Configure the verified SMTP sender, relay, TLS mode and credentials. Configure only the providers and models that the account can access. Keep .env on the deployment host. Run the following from the checkout.
+
+```sh
+export COMPOSE_FILE=compose.yaml:compose.production.yaml
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose ps
+# After registering and verifying the operator account in the browser
+docker compose exec -T auth python manage.py set-role operator@your-domain.tld administrator
+```
+
+Run `docker compose exec -T auth python manage.py prune` daily. Health checks probe MySQL, FastAPI and Express. Staff access Support & operations in the sidebar. Support can triage tickets and feedback. Administrators can manage account access, entitlements, announcements, usage and the audit log. Both plans are operator-assigned. Daily counters reserve admitted study and upload requests before processing, including failures. Configure caps and the per-file limit in .env. A blank pricing map leaves estimated costs unavailable. Costs include only reported usage from priced models.
+
+### Back up and restore
+
+Use an encrypted persistent disk and an encrypted off-host backup destination. Schedule this dump daily and before upgrades. Configure an operator-owned retention window and expire old copies, including records removed by account deletion. Run in Bash with COMPOSE_FILE set as above.
+
+```sh
+set -euo pipefail
+umask 077
+mkdir -p /var/backups/cognify
+dump="/var/backups/cognify/cognify-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysqldump --single-transaction --quick --no-tablespaces --set-gtid-purged=OFF -u cognify cognify' | gzip > "$dump.partial"
+gzip -t "$dump.partial"
+mv "$dump.partial" "$dump"
+```
+
+Copy completed dumps to the encrypted off-host destination. On a separate recovery host with fresh credentials and an empty data volume, restore before starting the application. Keep the restored environment isolated from real SMTP and provider services until verification is complete.
+
+```sh
+export COMPOSE_FILE=compose.yaml:compose.production.yaml
+docker compose up -d --wait mysql
+gzip -dc "$dump" | docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -u cognify cognify'
+docker compose up -d --build --wait
+```
+
+Verify schema revision, account counts, a designated recovery account and its saved documents. Back up the encrypted deployment configuration separately. For point-in-time recovery, also retain encrypted MySQL binary logs from your host or managed database service.

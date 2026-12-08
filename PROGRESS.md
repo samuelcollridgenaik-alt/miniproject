@@ -15,8 +15,15 @@ Branch: `codex/cognify-academic-workspace`. The original academic report and loc
 ## Limits and next work
 
 - No live Gemini or Groq credentials were available during development. Provider streaming, remote fact-checks and remote embedding calls still need real-provider acceptance. A private environment can run `node --import tsx tests/live-provider-smoke.ts`. Provider failures surface as failures. A separately identified extractive mode works without credentials.
-- The current workspace ceiling is 12 MiB of serialized data. Source file size totals and serialized workspace byte counts measure different things. Indexing status is process-local and short-lived. Before scaling to multiple web replicas, move status into a shared job store and split large vectors and academic collections out of the snapshot.
-- SMTP was verified against Mailpit. Production email delivery and HTTPS deployment still need a staging environment. The current branch contains CRM event foundations. Staff dashboards, ticketing and billing are subsequent product work.
+- The CRM, service desk, normalized academic collections, durable job status, quotas and entitlements are implemented on this branch. Academic reads currently assemble the account workspace in memory. Benchmark large accounts before scaling.
+- Docker provides English PNG OCR. WAV transcription requires Groq. Public HTTPS, production SMTP and live-provider acceptance require deployment credentials. Single-host launch and recovery commands are in README.md.
+
+## Completion sprint
+
+- Added administrator account search, suspension, reactivation, entitlements, operational metrics, cost estimates and CSV export. Support staff manage cases, replies, priority and assignment. Students have a private service desk. Announcements and staff audit records are persisted.
+- MySQL migration 0003 adds tenant-owned collection rows, daily counters and indexing jobs. Existing data migrates on a successful workspace write. Daily caps are checked before admission, and token metrics use provider reports.
+- Local lint, 39 Node tests and the production build passed. CI exercises account isolation, suspension, genuine dashboard metrics, OCR, mobile layout and the browser service desk. Check the current commit's CI result before deployment.
+- A signature scan of 435 historical Git blobs at the start of the sprint found no recognizable Gemini, Groq, GitHub, AWS access key ID, OpenAI token or private-key block. No credentials were identified for rotation. No live provider keys were available locally.
 
 ## Code map
 

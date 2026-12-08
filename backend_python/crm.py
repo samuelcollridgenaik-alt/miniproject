@@ -42,7 +42,7 @@ def page_rows(db, stmt, page):
     rows = db.execute(stmt.limit(26).offset((page-1)*25)).mappings().all()
     return {"rows": [dict(row) for row in rows[:25]], "more": len(rows)>25}
 
-prices = json.loads(os.getenv("COGNIFY_MODEL_PRICES", "{}"))
+prices = json.loads(os.getenv("COGNIFY_MODEL_PRICES") or "{}")
 if not isinstance(prices,dict) or any(not isinstance(v,list) or len(v)!=2 or any(type(x) not in (int,float) or not math.isfinite(x) or x<0 for x in v) for v in prices.values()):
     raise RuntimeError("Invalid COGNIFY_MODEL_PRICES")
 caps = {plan: {f:int(os.getenv(f"COGNIFY_{plan.upper()}_{f.upper()}_DAILY", n)) for f,n in values}

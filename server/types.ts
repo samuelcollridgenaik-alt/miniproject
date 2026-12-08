@@ -104,7 +104,7 @@ export interface DocumentMetadata {
   userId?: string;
   title: string;
   fileName: string;
-  fileType: "pdf" | "pptx" | "txt";
+  fileType: "pdf" | "pptx" | "txt" | "png" | "wav";
   fileSizeBytes: number;
   uploadedAt: string;
   totalChunks: number;
