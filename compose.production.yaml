@@ -16,7 +16,7 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     environment:
-      COGNIFY_DOMAIN: ${COGNIFY_DOMAIN:?Set the public hostname}
+      COGNIFY_DOMAIN: ${COGNIFY_BACKEND_DOMAIN:-${COGNIFY_DOMAIN:?Set the public hostname}}
     ports: ["80:80","443:443"]
     networks:
       ingress:

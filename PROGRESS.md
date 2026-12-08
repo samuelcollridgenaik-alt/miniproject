@@ -35,3 +35,7 @@ Branch: `codex/cognify-academic-workspace`. The original academic report and loc
 | Documents and tutor | `server/rag/extractor.ts`, `vectorStore.ts`, `ragPipeline.ts`, `server/orchestrator/streamTutor.ts` |
 | UI | `src/App.tsx`, `src/components/`, `src/hooks/useConversations.ts` |
 | Verification | `tests/foundation_integration.py`, `tests/academic_integration.py`, `tests/browser-workspace.mjs`, `.github/workflows/foundation.yml` |
+
+## Vercel release
+
+The existing Vercel project is miniproject. Its Build Output API configuration routes /api to a separately hosted HTTPS backend before SPA fallback. The Docker overlay accepts a separate backend TLS hostname. Production promotion requires an authorized persistent host, a working SMTP relay, the Vercel frontend hostname and backend origin. Live provider, public email and end-to-end upload/stream acceptance remain outstanding.

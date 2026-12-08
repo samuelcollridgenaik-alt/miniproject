@@ -117,3 +117,9 @@ docker compose up -d --build --wait
 ```
 
 Verify schema revision, account counts, a designated recovery account and its saved documents. Back up the encrypted deployment configuration separately. For point-in-time recovery, also retain encrypted MySQL binary logs from your host or managed database service.
+
+### Vercel frontend with a persistent backend
+
+Use the existing Vercel project `miniproject` with the repository root and production branch `main`. On the Docker host, set `COGNIFY_DOMAIN` to the canonical public frontend hostname and `COGNIFY_BACKEND_DOMAIN` to the backend hostname whose DNS points to that host. Caddy obtains the backend certificate. Express and FastAPI use the frontend HTTPS origin for CSRF checks and verification links. Keep the database, gateway, SMTP and provider credentials exclusively on the Docker host. Run the production Compose commands above.
+
+In the Vercel production environment set `COGNIFY_BACKEND_ORIGIN=https://<backend-hostname>`. Set a separate staging origin in Preview if available, with matching frontend origin on the staging backend. The build packages Vite assets in `.vercel/output/static`. API calls, streaming and multipart uploads are routed at the edge to Express. A preview without a backend returns HTTP 503 for API calls. Production builds require the configured backend to return the expected unauthenticated JSON response. Before promoting, test from the canonical frontend using a real inbox, a file larger than 4.5 MiB within the backend limit, a streamed tutor response, and a second login after backend restart.
