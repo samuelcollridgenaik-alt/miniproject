@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { NextFunction, Request, Response } from 'express';
 import { CONFIG } from '../config.js';
 import { workspaceContext, type WorkspaceContext } from '../storage/workspace.js';
@@ -84,6 +85,8 @@ export async function loadWorkspace(req: Request, res: Response, next: NextFunct
         if (!result.ok) console.warn('Operational event could not be saved');
       }).catch(() => console.warn('Operational event service unavailable'));
     });
+    const independent = ['chat','preferences','timer','focusSessions'] as const;
+    const before = structuredClone(workspace.data);
     const send = res.json.bind(res);
     res.json = (payload: unknown) => {
       if (!workspace.dirty || res.statusCode >= 400) return send(payload);
@@ -95,7 +98,21 @@ export async function loadWorkspace(req: Request, res: Response, next: NextFunct
             send({ success: false, error: 'Workspace storage limit reached. Remove unused documents to free space.' });
             return;
           }
-          const result = await requestAuth(req, '/internal/workspace', 'PUT', body);
+          let result = await requestAuth(req, '/internal/workspace', 'PUT', body);
+          if (result.status === 409) {
+            const latestResponse = await requestAuth(req,'/internal/workspace','GET');
+            if (latestResponse.ok) {
+              const latest: WorkspaceContext = await latestResponse.json();
+              const after = workspace.data;
+              // Preserve the read dependencies of learning workflows. Only independent UI changes can be rebased.
+              const changed = Object.keys(after).filter(k => !isDeepStrictEqual(Reflect.get(before,k),Reflect.get(after,k)));
+              if (latest.user.id === workspace.user.id && changed.every(k => independent.some(i => i === k) && isDeepStrictEqual(Reflect.get(before,k),Reflect.get(latest.data,k)))) {
+                for (const k of changed) Reflect.set(latest.data,k,Reflect.get(after,k));
+                const rebased = JSON.stringify({revision:latest.revision,data:latest.data});
+                if (Buffer.byteLength(rebased) <= 12*1024*1024) result = await requestAuth(req,'/internal/workspace','PUT',rebased);
+              }
+            }
+          }
           if (result.ok) send(payload);
           else if (result.status === 409 || result.status === 401) {
             const error = await result.json();

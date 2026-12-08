@@ -23,29 +23,9 @@ export class GroqLlamaAdapter implements LLMProvider {
     const key = apiKeyOverride || CONFIG.groq.apiKey;
 
     try {
-      const response = await fetch(CONFIG.groq.apiUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${key}`,
-        },
-        body: JSON.stringify({
-          model: this.defaultModel,
-          messages: [{ role: 'user', content: 'Ping. Reply: PONG' }],
-          max_tokens: 10,
-        }),
-        signal: AbortSignal.timeout(5000),
-      });
-
-      const latencyMs = Date.now() - startTime;
-      if (!response.ok) {
-        const errorText = await response.text();
-        return { ok: false, latencyMs, message: `Groq HTTP ${response.status}: ${errorText.substring(0, 100)}` };
-      }
-
-      const data = await response.json();
-      const content = data.choices?.[0]?.message?.content || '';
-      return { ok: true, latencyMs, message: `Groq reachable (${this.defaultModel}): ${content.trim()}` };
+      const url = new URL('/openai/v1/models/' + encodeURIComponent(this.defaultModel), CONFIG.groq.apiUrl);
+      const response = await fetch(url, {headers:{Authorization:'Bearer '+key}, signal:AbortSignal.timeout(3500)});
+      return {ok:response.ok,latencyMs:Date.now()-startTime,message:response.ok ? 'Model available' : 'Model unavailable'};
     } catch (err: any) {
       return { ok: false, latencyMs: Date.now() - startTime, message: err?.message || 'Groq ping failed' };
     }
@@ -87,10 +67,10 @@ export class GroqLlamaAdapter implements LLMProvider {
       payload.response_format = { type: 'json_object' };
     }
 
-    let activeModel = this.defaultModel;
+    const activeModel = this.defaultModel;
 
     try {
-      let response = await fetch(CONFIG.groq.apiUrl, {
+      const response = await fetch(CONFIG.groq.apiUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -100,27 +80,10 @@ export class GroqLlamaAdapter implements LLMProvider {
         signal: AbortSignal.timeout(options?.timeoutMs || CONFIG.groq.timeoutMs),
       });
 
-      // If rate limited or unavailable, attempt fallback model
-      if (response.status === 429 || response.status === 503) {
-        console.warn(`Groq ${activeModel} hit status ${response.status}, attempting fallback to ${CONFIG.groq.fallbackModel}`);
-        activeModel = CONFIG.groq.fallbackModel;
-        payload.model = activeModel;
-        response = await fetch(CONFIG.groq.apiUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${key}`,
-          },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(options?.timeoutMs || CONFIG.groq.timeoutMs),
-        });
-      }
-
       const latencyMs = Date.now() - startTime;
 
       if (!response.ok) {
-        const errBody = await response.text();
-        throw new Error(`Groq API returned HTTP ${response.status}: ${errBody}`);
+        throw new Error('Groq request failed.');
       }
 
       const result = await response.json();

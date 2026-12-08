@@ -145,6 +145,7 @@ export interface GroundedAnswer {
   citations: {
     source: string;
     pageOrSlide?: number;
+    locationKind?: string;
     quoteSnippet: string;
     relevanceScore: number;
   }[];

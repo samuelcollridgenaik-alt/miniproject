@@ -31,6 +31,8 @@ npm test
 npm run build
 docker compose --profile dev up --build --wait
 python3 tests/foundation_integration.py
+npx playwright install chromium
+node tests/browser-workspace.mjs
 ```
 
 Use an isolated development stack for the integration runner. It creates unique email addresses, reads from the local SMTP inbox, restarts services, checks persisted data and removes its test accounts after successful execution.
@@ -53,3 +55,10 @@ Use an isolated development stack for the integration runner. It creates unique 
 Expose the web service through a TLS-terminating proxy. Keep FastAPI, MySQL and the SMTP inbox private. Enforce body and rate limits at the edge. Run `alembic upgrade head` once per release before starting any new auth replicas. The development container runs it at startup. Schedule `python manage.py prune` in the auth environment to clear expired records.
 
 Before deploying to production, configure encrypted MySQL backups with point-in-time recovery. Verify a restore to an isolated environment and define retention and deletion procedures for backup copies. Review the outstanding launch checks in [ROADMAP.md](ROADMAP.md).
+
+
+## Live provider verification
+
+Configure Gemini or Groq credentials in the private environment and use model IDs available to that account. Run `node --import tsx tests/live-provider-smoke.ts` to send a small test passage to each configured provider. This opt-in check can incur provider usage. The CI suite uses genuine document extraction and local retrieval for deterministic grounding checks. It also verifies the failure response of an unconfigured remote model.
+
+The workspace stores its academic records in MySQL and uses a 12 MiB per-account snapshot limit. The document vault accepts UTF-8 text, text-based PDFs and PPTX slide decks up to 25 MiB, subject to parser and workspace limits. The focus timer and study planner use server time. Quiz keys remain on the server until the attempt is graded. Provider-reported token counts are nullable when unavailable.

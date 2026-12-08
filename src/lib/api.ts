@@ -1,8 +1,9 @@
+import { sessionFetch } from "./sessionFetch.js";
 export async function apiJson<T>(
   url: string,
   init: RequestInit = {},
 ): Promise<T> {
-  const response = await fetch(url, {
+  const response = await sessionFetch(url, {
     ...init,
     signal: init.signal ?? AbortSignal.timeout(90000),
   });

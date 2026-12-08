@@ -1,3 +1,4 @@
+import { sessionFetch } from "../lib/sessionFetch.js";
 import { apiJson } from "../lib/api.js";
 import React, { useMemo, useState, useEffect } from "react";
 import { FileText, Library, Plus, Search, Trash2, Upload } from "lucide-react";
@@ -64,7 +65,7 @@ export function DocumentsView({ documents, onRefresh }: Props) {
     requestHeaders.set("X-Index-Job",job);
     const poll = window.setInterval(async () => {
       try {
-        const r = await fetch("/api/documents/progress/"+job);
+        const r = await sessionFetch("/api/documents/progress/"+job);
         if (!r.ok) return;
         const j = await r.json();
         setIndexStatus(j.stage === "indexing" ? `Indexed ${j.indexed} of ${j.total} chunks` : j.stage === "extracting" ? "Extracting document text…" : "Saving index…");

@@ -1,3 +1,4 @@
+import {sourceCitation as citation} from '../rag/source.js';
 import { DocumentChunk, QuizQuestion } from '../types.js';
 import { randomUUID, randomInt } from 'node:crypto';
 import type { Flashcard, AcademicSummary } from './studyMaterialService.js';
@@ -14,7 +15,7 @@ function passages(chunks: DocumentChunk[]) {
     });
 }
 
-const citation = (chunk: DocumentChunk) => `[Doc: "${chunk.documentTitle}", ${chunk.pageOrSlideNumber ? `Page/Section ${chunk.pageOrSlideNumber}` : `Chunk ${chunk.chunkIndex + 1}`}]`;
+
 
 export function localFlashcards(chunks: DocumentChunk[], count: number): Flashcard[] {
   const stop = new Set(['this', 'that', 'these', 'those', 'with', 'from', 'which', 'where', 'when', 'their', 'there', 'using', 'about', 'other', 'into', 'than', 'then', 'each', 'also', 'such', 'have', 'will', 'been', 'they', 'your', 'some']);

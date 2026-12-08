@@ -52,30 +52,8 @@ export class GeminiAdapter implements LLMProvider {
       const client = this.getClient(apiKeyOverride);
       if (!client) throw new Error('Client initialization failed');
 
-      const config: any = {};
-      if (this.defaultModel === 'gemini-3.8-flash') {
-        config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-      }
-
-      const pingPromise = client.models.generateContent({
-        model: this.defaultModel,
-        contents: 'Ping test. Reply with: PONG',
-        config: Object.keys(config).length > 0 ? config : undefined,
-      });
-
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Gemini ping timed out after 14000ms')), 14000)
-      );
-
-      const response = await Promise.race([pingPromise, timeoutPromise]);
-
-      const latencyMs = Date.now() - startTime;
-      const text = response.text || '';
-      return {
-        ok: true,
-        latencyMs,
-        message: `Gemini reachable (${this.defaultModel}): ${text.trim().substring(0, 50)}`,
-      };
+      await client.models.get({model:this.defaultModel,config:{abortSignal:AbortSignal.timeout(3500)}});
+      return {ok:true,latencyMs:Date.now()-startTime,message:'Model available'};
     } catch (err: any) {
       const latencyMs = Date.now() - startTime;
       return {
@@ -178,6 +156,7 @@ export class GeminiAdapter implements LLMProvider {
     if (!this.isConfigured()) return null;
     const began = Date.now();
     let success = false;
+    let tokenCount: number | undefined;
     try {
       const client = this.getClient();
       if (!client) return null;
@@ -193,6 +172,7 @@ export class GeminiAdapter implements LLMProvider {
 
       const response = await Promise.race([embedPromise, timeoutPromise]);
 
+      tokenCount = response.embeddings?.[0]?.statistics?.tokenCount;
       const embeddingValues = response.embeddings?.[0]?.values;
       if (Array.isArray(embeddingValues) && embeddingValues.length > 0) {
         success = true;
@@ -202,7 +182,7 @@ export class GeminiAdapter implements LLMProvider {
     } catch (err) {
       return null;
     } finally {
-      executionLogger.log({taskType:'tutor',provider:this.id,model:CONFIG.gemini.embeddingModel,success,latencyMs:Date.now()-began});
+      executionLogger.log({taskType:'tutor',provider:this.id,model:CONFIG.gemini.embeddingModel,success,latencyMs:Date.now()-began,usage:tokenCount === undefined ? undefined : {promptTokens:tokenCount,totalTokens:tokenCount}});
     }
   }
 }

@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import { sessionFetch,setDisplayedAccount } from "./lib/sessionFetch.js";
+import React, { useEffect, useState, useLayoutEffect } from "react";
 import { NavTabId } from "./components/NotionSidebar.js";
 import { CommandPalette } from "./components/CommandPalette.js";
 import { LoginPage, hasEmailAction } from "./components/LoginPage.js";
@@ -28,6 +29,7 @@ export default function App() {
   const [documentData, setDocumentData] = useState<{ owner: string; values: DocumentMeta[] }>();
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const accountId = currentUser?.id;
+  useLayoutEffect(() => {setDisplayedAccount(accountId);}, [accountId]);
   const providers = accountId && providerData?.owner === accountId ? providerData.values : [];
   const documents = accountId && documentData?.owner === accountId ? documentData.values : [];
   const [handlingEmail, setHandlingEmail] = useState(hasEmailAction);
@@ -39,7 +41,7 @@ export default function App() {
   const [needsOnboarding,setNeedsOnboarding] = useState(false);
   const [settingsError,setSettingsError] = useState("");
   async function savePreferences(patch: object) {
-    const response = await fetch("/api/workspace/preferences",{method:"PATCH",headers:{"Content-Type":"application/json","X-Workspace-Owner":accountId ?? ""},body:JSON.stringify(patch)});
+    const response = await sessionFetch("/api/workspace/preferences",{method:"PATCH",headers:{"Content-Type":"application/json","X-Workspace-Owner":accountId ?? ""},body:JSON.stringify(patch)});
     if (!response.ok) {setSettingsError("Could not save preferences. Please retry."); return false;}
     setSettingsError(""); return true;
   }
@@ -74,7 +76,7 @@ export default function App() {
   const fetchDiagnostics = async () => {
     if (!accountId) return;
     try {
-      const response = await fetch("/api/diagnostics");
+      const response = await sessionFetch("/api/diagnostics");
       const data = await response.json();
       if (response.ok && data.user?.id === accountId) setProviderData({ owner: accountId, values: data.providers || [] });
     } catch {
@@ -85,7 +87,7 @@ export default function App() {
   const fetchDocuments = async () => {
     if (!accountId) return;
     try {
-      const response = await fetch("/api/documents");
+      const response = await sessionFetch("/api/documents");
       const data = await response.json();
       if (response.ok && data.accountId === accountId) setDocumentData({ owner: accountId, values: data.documents || [] });
     } catch {
@@ -106,7 +108,7 @@ export default function App() {
 
   async function verifySession() {
     try {
-      const response = await fetch("/api/auth/me");
+      const response = await sessionFetch("/api/auth/me");
       if (response.status === 401) handleLogout();
       else if (response.ok) {
         const data = await response.json();
@@ -133,7 +135,7 @@ export default function App() {
     setNeedsOnboarding(false); setSettingsError("");
     if (accountId) {
       void Promise.all([fetchDiagnostics(), fetchDocuments()]);
-      fetch("/api/workspace/settings",{headers:{"X-Workspace-Owner":accountId}}).then(async response => {
+      sessionFetch("/api/workspace/settings",{headers:{"X-Workspace-Owner":accountId}}).then(async response => {
         if (!response.ok) throw Error();
         const {preferences} = await response.json();
         if (active) {setTheme(preferences.theme ?? "dark"); setActiveProvider(preferences.provider ?? "cognify-curriculum"); setNeedsOnboarding(!preferences.onboarded);}

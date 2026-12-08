@@ -1,3 +1,4 @@
+import { sessionFetch } from "../lib/sessionFetch.js";
 import { LoadingState, PageHeading } from "./ui/Primitives.js";
 import React, { useState } from "react";
 import { DocumentMeta, ModelComparisonData } from "../types.js";
@@ -38,7 +39,7 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
     };
 
     try {
-      const res = await fetch("/api/models/compare", {
+      const res = await sessionFetch("/api/models/compare", {
         method: "POST",
         headers,
         body: JSON.stringify({

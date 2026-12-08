@@ -1,8 +1,6 @@
 """Academic lifecycle assertions used by the real MySQL/SMTP integration runner."""
 import io
-import json
 import secrets
-import subprocess
 import zipfile
 from datetime import date, timedelta
 
@@ -74,6 +72,7 @@ def before_restart(alice, bob):
         assert bob.call("/api/evaluation/runs")["runs"] == []
         alice.call("/api/documents/" + doc["id"], "DELETE")
         alice.call("/api/tutor/ask", "POST", {"question":query,"documentIdFilter":doc["id"]}, 404)
+    alice.call("/api/tutor/ask","POST", {"question":"Atomicity transaction commits", "documentIdFilter":text_doc,"preferredProvider":"gemini"},503)
     subject = alice.call("/api/workspace/subjects","POST",{"name":"Databases"},201)
     alice.call("/api/documents/"+text_doc+"/subject","PATCH",{"subjectId":subject["id"]})
     alice.call("/api/workspace/preferences","PATCH",{"theme":"light","onboarded":True})

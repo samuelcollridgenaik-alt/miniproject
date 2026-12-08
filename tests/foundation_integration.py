@@ -118,6 +118,13 @@ def main():
     alice.call("/api/auth/logout", "POST")
     alice.call("/api/auth/me", status=401)
     alice.call("/api/auth/login", "POST", {"email": email, "password": NEW_PASSWORD})
+    compose("exec", "-T", "auth", "python", "-c",
+            "import sys; from config import engine; from models import events; from sqlalchemy import select; "
+            "rows=engine.connect().execute(select(events.c.kind,events.c.details).where(events.c.account_id==sys.argv[1])).all(); "
+            "assert {'account_verified','session_started','session_ended','feature_request','ai_request'} <= {r.kind for r in rows}; "
+            "assert any(r.kind=='feature_request' and r.details.get('documentBytes',0)>0 for r in rows); "
+            "assert all(set(r.details) <= {'route','method','status','documentBytes','workspaceBytes','provider','model','success','latencyMs','promptTokens','completionTokens','totalTokens'} for r in rows)",
+            alice_id)
     alice.call("/api/auth/account", "DELETE", {"password": NEW_PASSWORD})
     alice.call("/api/auth/me", status=401)
     alice.call("/api/auth/login", "POST", {"email": email, "password": NEW_PASSWORD}, 401)

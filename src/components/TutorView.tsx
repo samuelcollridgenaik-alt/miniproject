@@ -1,3 +1,4 @@
+import { sessionFetch } from "../lib/sessionFetch.js";
 import React, { useEffect, useRef, useState } from "react";
 import "katex/dist/katex.min.css";
 import "highlight.js/styles/github-dark.css";
@@ -76,7 +77,7 @@ function Answer({
               <strong>
                 {c.source}
                 {c.pageOrSlide != null
-                  ? ` · Page / slide ${c.pageOrSlide}`
+                  ? ` · ${c.locationKind ?? "Page / slide"} ${c.pageOrSlide}`
                   : ""}
               </strong>
               <p>{c.quoteSnippet}</p>
@@ -167,7 +168,7 @@ export function TutorView(p: Props) {
         "Accept": "application/x-ndjson",
         "X-Workspace-Owner": p.userId,
       };
-      const response = await fetch("/api/tutor/ask", {
+      const response = await sessionFetch("/api/tutor/ask", {
         method: "POST",
         headers,
         signal: controller.current.signal,

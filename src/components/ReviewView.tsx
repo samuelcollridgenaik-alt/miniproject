@@ -1,3 +1,4 @@
+import { sessionFetch } from "../lib/sessionFetch.js";
 import { StatusMessage } from "./ui/Primitives.js";
 import { PageHeading } from "./ui/Primitives.js";
 import React, { useState } from "react";
@@ -32,7 +33,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({ documents }) => {
     setError(null);
 
     try {
-      const res = await fetch("/api/review/content", {
+      const res = await sessionFetch("/api/review/content", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

@@ -1,3 +1,4 @@
+import { sessionFetch } from "../lib/sessionFetch.js";
 import { PageHeading } from "./ui/Primitives.js";
 import React, { useState, useEffect } from "react";
 import { StudyPlanData } from "../types.js";
@@ -29,7 +30,7 @@ export const StudyPlannerView: React.FC = () => {
   const [plans,setPlans] = useState<StudyPlanData[]>([]);
   useEffect(() => {
     let active = true;
-    fetch("/api/study-plans").then(async r => {
+    sessionFetch("/api/study-plans").then(async r => {
       if (!r.ok) throw Error();
       const {data} = await r.json();
       if (active) {setPlans(data);setStudyPlan(data[0] ?? null);}
@@ -54,7 +55,7 @@ export const StudyPlannerView: React.FC = () => {
     setError(null);
 
     try {
-      const res = await fetch("/api/study-plan/generate", {
+      const res = await sessionFetch("/api/study-plan/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

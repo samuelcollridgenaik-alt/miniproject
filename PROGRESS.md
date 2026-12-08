@@ -1,30 +1,30 @@
 # Cognify AI development handoff
 
-## Current state
+Branch: `codex/cognify-academic-workspace`. The original academic report and local user data are excluded.
 
-Phase 1 code is implemented in the current working tree. Live verification is pending. The working React and Express learning features remain in place. FastAPI now handles authenticated accounts and account-scoped MySQL storage. The app serves through the Docker web service, with public account routes proxied by Express.
+## Completed and verified
 
-### Where to resume
+- Account registration and verification through SMTP, Argon2id password hashing, real login/logout, password reset with session revocation, role-based authorization, account editing/deletion and MySQL migrations. [Phase 1 integration run](https://github.com/samuelcollridgenaik-alt/miniproject/actions/runs/47929476672)
+- Isolated account workspaces with subjects, documents, conversations and turns, flashcard decks and review history, quizzes and server-graded attempts, derived topic mastery, plans, focus timers and preferences. API tests exercise two verified accounts and restart the services before checking their saved records. [Academic integration run](https://github.com/samuelcollridgenaik-alt/miniproject/actions/runs/47931489640)
+- Upload validation, PDF page extraction, PPTX slide relationship ordering, UTF-8 text extraction, account-local SHA-256 duplicate detection, persisted lexical vectors, cited local retrieval, indexing progress and source cleanup. The tutor supports streamed remote generation and validates source identifiers. The source-grounding tests use genuine extracted text.
+- Retrieval evaluation compares expected documents/pages with actual search results. Adaptive quiz selection uses measured mastery. Grading uses server-owned answer keys. Focus sessions use server-side timestamps, and flashcard ratings determine the next due date.
+- Real operational records for account and session activity, feature requests, HTTP failures, provider requests, reported token usage and document byte counts. Raw content, passwords, cookies and keys are excluded from event payloads.
+- Onboarding, upload and account notifications, loading and retry states, mobile layout, and a browser test for verified signup, login, upload, cited tutor output and chat persistence after refresh. [Chromium and integration run](https://github.com/samuelcollridgenaik-alt/miniproject/actions/runs/47968277199)
+- Local TypeScript checks, 39 Node tests and a production Vite build pass. Run commands and environment settings are in README.md. The GitHub workflow also rebuilds the Compose services from the lock file and runs the MySQL/SMTP tests.
 
-| Area | Entry points |
+## Limits and next work
+
+- No live Gemini or Groq credentials were available during development. Provider streaming, remote fact-checks and remote embedding calls still need real-provider acceptance. A private environment can run `node --import tsx tests/live-provider-smoke.ts`. Provider failures surface as failures. A separately identified extractive mode works without credentials.
+- The current workspace ceiling is 12 MiB of serialized data. Source file size totals and serialized workspace byte counts measure different things. Indexing status is process-local and short-lived. Before scaling to multiple web replicas, move status into a shared job store and split large vectors and academic collections out of the snapshot.
+- SMTP was verified against Mailpit. Production email delivery and HTTPS deployment still need a staging environment. The current branch contains CRM event foundations. Staff dashboards, ticketing and billing are subsequent product work.
+
+## Code map
+
+| Concern | Entry points |
 |---|---|
-| Accounts and security | `backend_python/main.py`, `backend_python/mail.py`, `backend_python/manage.py` |
-| Configuration and schema | `backend_python/config.py`, `backend_python/models.py`, `backend_python/migrations/versions/0001_foundation.py` |
-| Gateway and isolation | `server/auth/gateway.ts`, `server/storage/workspace.ts`, `server/storage/db.ts`, `server/rag/vectorStore.ts` |
-| Frontend | `src/App.tsx`, `src/components/LoginPage.tsx`, `src/components/ModelSettingsModal.tsx` |
-| Integration | `compose.yaml`, `tests/foundation_integration.py`, `.github/workflows/foundation.yml` |
-
-### Verified in this session
-
-- `npm run lint` passed.
-- `npm test` passed 39 tests, including concurrent document/vector workspace isolation.
-- `npm run build` passed.
-- Python sources compiled and `git diff --check` passed.
-- Dependency installation used the pre-existing local Node dependencies. A fresh online install and the CI workflow have not been run here.
-
-### Open verification and development
-
-1. Follow the README to generate local configuration and run `docker compose --profile dev up --build --wait`. Run `python3 tests/foundation_integration.py` and fix any actual migration, SMTP, authentication, role, deletion or durability failures. Docker and MySQL were absent here. The Python package index was unreachable and the sandbox denied binding the web server's local TCP port.
-2. Verify the browser flows with test inboxes, and run a staging HTTPS and production SMTP delivery check.
-3. Continue Phase 2 from the existing academic handlers. Move the browser-only tutor history to server storage, replace browser-supplied quiz answer keys with server-owned questions and grading, and exercise the configured live AI providers.
-4. Follow ROADMAP.md for CRM, product design and launch readiness. Existing academic reports in the repository are separate from implementation evidence.
+| Accounts and MySQL | `backend_python/main.py`, `models.py`, `manage.py`, `migrations/` |
+| Tenant boundary and writes | `server/auth/gateway.ts`, `server/storage/workspace.ts` |
+| Learning workflows | `server/workflows/academicRoutes.ts`, `practice.ts`, `studyMaterialService.ts`, `studyPlannerService.ts` |
+| Documents and tutor | `server/rag/extractor.ts`, `vectorStore.ts`, `ragPipeline.ts`, `server/orchestrator/streamTutor.ts` |
+| UI | `src/App.tsx`, `src/components/`, `src/hooks/useConversations.ts` |
+| Verification | `tests/foundation_integration.py`, `tests/academic_integration.py`, `tests/browser-workspace.mjs`, `.github/workflows/foundation.yml` |

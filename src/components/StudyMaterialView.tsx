@@ -1,3 +1,4 @@
+import { sessionFetch } from "../lib/sessionFetch.js";
 import { PageHeading } from "./ui/Primitives.js";
 import React, { useState, useEffect } from "react";
 import { DocumentMeta, FlashcardItem, SummaryData } from "../types.js";
@@ -43,7 +44,7 @@ export const StudyMaterialView: React.FC<StudyMaterialViewProps> = ({
   useEffect(() => {
     let active = true;
     setDeckId(""); setDecks([]); setFlashcards([]); setSummary(null); setCurrentCardIndex(0);
-    if (selectedDocId) fetch("/api/study/library/" + encodeURIComponent(selectedDocId)).then(async r => {
+    if (selectedDocId) sessionFetch("/api/study/library/" + encodeURIComponent(selectedDocId)).then(async r => {
       if (!r.ok) throw Error();
       const data = await r.json();
       if (active) { setDecks(data.decks); setDeckId(data.decks[0]?.id ?? ""); setFlashcards(data.decks[0]?.cards ?? []); setSummary(data.summary); }
@@ -99,7 +100,7 @@ export const StudyMaterialView: React.FC<StudyMaterialViewProps> = ({
     };
 
     try {
-      const res = await fetch("/api/study/summary", {
+      const res = await sessionFetch("/api/study/summary", {
         method: "POST",
         headers,
         body: JSON.stringify({ documentId: selectedDocId || undefined }),
@@ -122,7 +123,7 @@ export const StudyMaterialView: React.FC<StudyMaterialViewProps> = ({
     };
 
     try {
-      const res = await fetch("/api/study/flashcards", {
+      const res = await sessionFetch("/api/study/flashcards", {
         method: "POST",
         headers,
         body: JSON.stringify({
@@ -169,7 +170,7 @@ export const StudyMaterialView: React.FC<StudyMaterialViewProps> = ({
     if (!card || loading) return;
     setLoading(true);
     try {
-      const response = await fetch("/api/study/reviews", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({deckId,cardId:card.id,rating})});
+      const response = await sessionFetch("/api/study/reviews", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({deckId,cardId:card.id,rating})});
       if (!response.ok) throw Error();
       const remaining = flashcards.filter(c => c.id !== card.id);
       setDecks(prev => prev.map(d => d.id === deckId ? {...d,cards:remaining} : d));

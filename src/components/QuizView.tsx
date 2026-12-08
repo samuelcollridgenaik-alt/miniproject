@@ -1,3 +1,4 @@
+import { sessionFetch } from "../lib/sessionFetch.js";
 import { PageHeading } from "./ui/Primitives.js";
 import { apiJson } from "../lib/api.js";
 import { LoadingState, StatusMessage } from "./ui/Primitives.js";
@@ -83,7 +84,7 @@ export const QuizView: React.FC<QuizViewProps> = ({
       if (preferredProvider)
         headers["x-preferred-provider"] = preferredProvider;
 
-      const res = await fetch("/api/study/quiz", {
+      const res = await sessionFetch("/api/study/quiz", {
         method: "POST",
         headers,
         body: JSON.stringify({
@@ -126,7 +127,7 @@ export const QuizView: React.FC<QuizViewProps> = ({
     setInfoNotice(null);
 
     try {
-      const res = await fetch("/api/quiz/submit", {
+      const res = await sessionFetch("/api/quiz/submit", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({quizId, answers: userAnswers}),
       });

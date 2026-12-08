@@ -58,6 +58,7 @@ export interface GroundedAnswerData {
   citations: {
     source: string;
     pageOrSlide?: number;
+    locationKind?: string;
     quoteSnippet: string;
     relevanceScore: number;
   }[];
