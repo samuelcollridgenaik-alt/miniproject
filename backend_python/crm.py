@@ -83,6 +83,24 @@ def make_router(browser, account_for, now):
             else: db.execute(insert(usage).values(**key,hits=1))
             return {"remaining":caps[user.plan][payload.feature]-count-1}
 
+    @router.get("/entitlements")
+    def entitlements(req:Request):
+        with engine.connect() as db:
+            user=actor(db,req)
+            today=now().date().isoformat()
+            used=dict(db.execute(select(usage.c.feature,usage.c.hits).where(usage.c.account_id==user.id,usage.c.day==today)).all())
+            return {"plan":user.plan,"limits":caps[user.plan],"used":used}
+
+    @router.get("/users/{key}")
+    def account_details(key:str,req:Request):
+        with engine.connect() as db:
+            actor(db,req,admin)
+            row=db.execute(select(accounts.c.id,accounts.c.name,accounts.c.email,accounts.c.created_at,accounts.c.role,accounts.c.status,accounts.c.plan).where(accounts.c.id==key)).mappings().first()
+            if not row: raise HTTPException(404,"Account unavailable.")
+            valid_sessions=db.scalar(select(func.count()).select_from(sessions).where(sessions.c.account_id==key,sessions.c.expires_at>now()))
+            activity=db.execute(select(events.c.occurred_at,events.c.kind).where(events.c.account_id==key).order_by(events.c.occurred_at.desc(),events.c.id.desc()).limit(15))
+            return {"account":dict(row),"sessions":valid_sessions,"activity":[{"at":at,"kind":kind} for at,kind in activity]}
+
     @router.get("/users")
     def users(req:Request,page:int=Query(1,ge=1,le=1000000),q:str=Query("",max_length=100),status:Literal["","active","suspended"]="",role:Literal["","student","administrator","support"]=""):
         with engine.connect() as db:
@@ -184,6 +202,12 @@ def make_router(browser, account_for, now):
             active=db.scalar(select(func.count(func.distinct(events.c.account_id))).where(events.c.occurred_at>=since,events.c.kind.in_(("feature_request","session_started"))))
             metrics={"Registered accounts":db.scalar(select(count).select_from(accounts)),"Active users (30 days)":active,
                 "Registrations (30 days)":db.scalar(select(count).select_from(accounts).where(accounts.c.created_at>=since))}
+            previous=since-timedelta(days=30)
+            activity=select(events.c.account_id).where(events.c.account_id.is_not(None),events.c.kind.in_(("feature_request","session_started")))
+            cohort=activity.where(events.c.occurred_at>=previous,events.c.occurred_at<since).distinct().subquery()
+            prior=db.scalar(select(count).select_from(cohort))
+            returning=db.scalar(select(count).select_from(cohort).where(cohort.c.account_id.in_(activity.where(events.c.occurred_at>=since))))
+            metrics["Prior 30-day active users returning (%)"]=round(100*returning/prior,1) if prior else None
             d=events.c.details
             recent=events.c.occurred_at>=since
             models=db.execute(select(d["model"].as_string(),count,func.sum(d["totalTokens"].as_integer()),func.sum(d["promptTokens"].as_integer()),func.sum(d["completionTokens"].as_integer()),func.count(d["totalTokens"].as_integer())).where(recent,events.c.kind=="ai_request").group_by(d["model"].as_string())).all()
@@ -191,6 +215,9 @@ def make_router(browser, account_for, now):
             metrics["Reported tokens (30 days)"]=sum(int(r[2] or 0) for r in models) if any(r[5] for r in models) else None
             metrics["Estimated USD for priced usage (30 days)"]=round(sum((int(r[3] or 0)*prices[r[0]][0]+int(r[4] or 0)*prices[r[0]][1])/1e6 for r in models if r[0] in prices),6) if any(r[0] in prices and (r[3] is not None or r[4] is not None) for r in models) else None
             metrics["HTTP failures (30 days)"]=db.scalar(select(count).select_from(events).where(recent,d["status"].as_integer()>=400))
+            metrics["Provider failures (30 days)"]=db.scalar(select(count).select_from(events).where(recent,events.c.kind=="ai_request",d["success"].as_boolean()==False))
+            failures=db.execute(select(events.c.occurred_at,d["route"].as_string(),d["status"].as_integer()).where(recent,d["status"].as_integer()>=400).order_by(events.c.occurred_at.desc(),events.c.id.desc()).limit(20))
+            recent_errors=[{"at":at,"route":route,"status":status} for at,route,status in failures]
             from models import items,workspaces
             size=items.c.value["fileSizeBytes"].as_integer()
             stored=db.scalar(select(func.sum(size)).where(items.c.collection=="documents"))
@@ -206,6 +233,6 @@ def make_router(browser, account_for, now):
                 writer.writerows(metrics.items())
                 stamp(db,user,"overview.export")
                 return Response(out.getvalue(),media_type="text/csv",headers={"Content-Disposition":"attachment; filename=cognify-operations.csv"})
-            return {"metrics":metrics,"features":features,"database":"available"}
+            return {"metrics":metrics,"features":features,"database":"available","errors":recent_errors}
 
     return router

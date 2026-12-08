@@ -87,6 +87,7 @@ try {
   await page.reload();
   await page.getByText(/Course excerpts · 1/).waitFor();
   await page.getByRole("button",{name:"Course Notes & Vault",exact:true}).click();
+  await page.getByText(/English OCR runs locally/).waitFor();
   const png=await page.evaluate(()=>{
     const c=document.createElement("canvas"); c.width=980;c.height=100;
     const ctx=c.getContext("2d");ctx.fillStyle="white";ctx.fillRect(0,0,980,100);ctx.fillStyle="black";ctx.font="36px sans-serif";ctx.fillText("Durability preserves committed database updates.",20,60);return c.toDataURL().split(",")[1];

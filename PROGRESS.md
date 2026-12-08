@@ -22,7 +22,7 @@ Branch: `codex/cognify-academic-workspace`. The original academic report and loc
 
 - Added administrator account search, suspension, reactivation, entitlements, operational metrics, cost estimates and CSV export. Support staff manage cases, replies, priority and assignment. Students have a private service desk. Announcements and staff audit records are persisted.
 - MySQL migration 0003 adds tenant-owned collection rows, daily counters and indexing jobs. Existing data migrates on a successful workspace write. Daily caps are checked before admission, and token metrics use provider reports.
-- Local lint, 39 Node tests and the production build passed. CI exercises account isolation, suspension, genuine dashboard metrics, OCR, mobile layout and the browser service desk. Check the current commit's CI result before deployment.
+- The first CRM integration and Chromium run passed on GitHub Actions (48008187498). Local lint, 39 Node tests and the production build passed. CI also runs a database dump/restore drill and exercises account isolation, suspension, genuine dashboard metrics, OCR, mobile layout and the browser service desk. Check the current commit's CI result before deployment.
 - A signature scan of 435 historical Git blobs at the start of the sprint found no recognizable Gemini, Groq, GitHub, AWS access key ID, OpenAI token or private-key block. No credentials were identified for rotation. No live provider keys were available locally.
 
 ## Code map

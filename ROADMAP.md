@@ -24,7 +24,7 @@
 - [x] Record account/session events, feature usage, AI requests, status codes and storage usage.
 - [x] Add staff user search, pagination and account status management.
 - [x] Add tickets, feedback, announcements and operator-assigned plan entitlements.
-- [ ] Report registration, retention, actual provider usage and costs, storage and service health from persisted evidence. Show empty states for missing data.
+- [x] Report registration, retention, actual provider usage and costs, storage and service health from persisted evidence. Show empty states for missing data.
 
 ## Phase 4 · User experience
 

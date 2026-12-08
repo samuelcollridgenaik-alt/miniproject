@@ -38,7 +38,12 @@ app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   next();
 });
-app.use('/api', checkOrigin);
+app.use('/api', (req,res,next)=>{
+  res.once('finish',()=>{
+    if(res.statusCode>=400) console.warn(JSON.stringify({event:'http_error',route:typeof req.route?.path==='string'?req.route.path:'unmatched',method:req.method,status:res.statusCode}));
+  });
+  next();
+},checkOrigin);
 app.use('/api/auth', express.json({ limit: '8kb' }), proxyAuth);
 app.use('/api/service', express.json({limit:'24kb'}), proxyService);
 app.use('/api', quota, loadWorkspace, express.json({ limit: '2mb' }));
@@ -429,16 +434,13 @@ async function startServer() {
   }
 
   app.listen(port, '0.0.0.0', () => {
-    console.log(`=========================================`);
-    console.log(`Cognify AI Academic Intelligence System`);
-    console.log(`Multi-LLM RAG Engine listening on port ${port}`);
-    console.log(`=========================================`);
+    console.info(JSON.stringify({event:"server_started",port}));
   });
 }
 
 if (process.env.COGNIFY_IMPORT_ONLY !== '1') {
   startServer().catch((err) => {
-    console.error('Fatal server boot failure:', err);
+    console.error("Cognify server startup failed. Check the private environment configuration.");
     process.exit(1);
   });
 }

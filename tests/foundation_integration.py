@@ -9,6 +9,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from uuid import uuid4
 
 BASE = os.getenv("COGNIFY_ORIGIN", "http://localhost:3000")
 MAIL = "http://localhost:8025"
@@ -97,10 +98,11 @@ def main():
     bob.call("/api/auth/access/support")
     bob.call("/api/auth/access/admin", status=403)
 
+    job_id=str(uuid4())
     document = alice.call("/api/documents/text", "POST", {
         "title": "Private study notes",
         "text": "Cognify integration test notes about SQL isolation and transaction consistency.",
-    })["document"]
+    }, headers={"X-Index-Job":job_id})["document"]
     assert bob.call("/api/documents", headers={"x-user-id": alice_id})["documents"] == []
     bob.call("/api/documents/" + document["id"], "DELETE", status=404)
     bob.call("/api/service/users",status=403)
@@ -118,6 +120,10 @@ def main():
     bob.call("/api/auth/login","POST",{"email":bob_email,"password":PASSWORD})
     assert alice.call("/api/service/audit")["rows"]
     academic_state = before_restart(alice,bob)
+    assert alice.call("/api/service/users/"+bob_id)["sessions"]==1
+    bob.call("/api/service/users/"+alice_id,status=403)
+    plan=bob.call("/api/service/entitlements")
+    assert plan["plan"]=="plus" and plan["limits"]["upload"]>0
     metrics=alice.call("/api/service/overview")["metrics"]
     assert metrics["Registered accounts"]==2 and metrics["AI requests (30 days)"]>=1 and metrics["Document bytes"]>0
     assert metrics["HTTP failures (30 days)"]>0
@@ -128,6 +134,8 @@ def main():
     compose("--profile", "dev", "up", "-d", "--wait")
     assert alice.call("/api/auth/me")["user"]["id"] == alice_id
     assert any(d["id"] == document["id"] for d in alice.call("/api/documents")["documents"])
+    assert alice.call("/api/documents/progress/"+job_id)["stage"]=="complete"
+    bob.call("/api/documents/progress/"+job_id,status=404)
     after_restart(alice,academic_state)
 
     alice.call("/api/auth/account", "PATCH", {"name": "Updated Name"})
@@ -151,6 +159,8 @@ def main():
             "assert all(r.details == {'purpose':'reset'} or r.details == {'purpose':'verify'} for r in rows if r.kind=='email_requested'); "
             "assert all(set(r.details) <= {'route','method','status','documentBytes','workspaceBytes','provider','model','success','latencyMs','promptTokens','completionTokens','totalTokens'} for r in rows if r.kind!='email_requested')",
             alice_id)
+    if os.getenv("COGNIFY_RESTORE_DRILL") == "1":
+        subprocess.run(["bash","tests/restore-drill.sh"],check=True)
     alice.call("/api/auth/account", "DELETE", {"password": NEW_PASSWORD})
     alice.call("/api/auth/me", status=401)
     alice.call("/api/auth/login", "POST", {"email": email, "password": NEW_PASSWORD}, 401)
@@ -160,6 +170,10 @@ def main():
             "db = engine.connect(); "
             "assert db.execute(select(workspaces.c.account_id).where(workspaces.c.account_id == sys.argv[1])).first() is None",
             alice_id)
+    # Exhaust the actual plan allocation with rejected files. Admission consumes a slot before parsing.
+    for _ in range(plan["limits"]["upload"]-plan["used"].get("upload",0)):
+        bob.call("/api/documents/text","POST",{},400)
+    bob.call("/api/documents/text","POST",{},429)
     for attempt in range(9):
         Client().call("/api/auth/login", "POST", {"email": f"unknown-{RUN}@example.com", "password": PASSWORD},
                       401 if attempt < 8 else 429)

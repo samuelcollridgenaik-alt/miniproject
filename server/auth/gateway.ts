@@ -94,7 +94,8 @@ export async function loadWorkspace(req: Request, res: Response, next: NextFunct
       void (async () => {
         try {
           const delta = Object.fromEntries(Object.entries(workspace.data).filter(([key,value]) => !isDeepStrictEqual(Reflect.get(before,key),value)));
-          const body = JSON.stringify({revision:workspace.revision,data:delta});
+          const indexJob = res.locals.indexJob ? req.get("x-index-job") : undefined;
+          const body = JSON.stringify({revision:workspace.revision,data:delta,indexJob});
           let result = await requestAuth(req, '/internal/workspace', 'PUT', body);
           if (result.status === 409) {
             const latestResponse = await requestAuth(req,'/internal/workspace','GET');
@@ -133,7 +134,7 @@ export async function loadWorkspace(req: Request, res: Response, next: NextFunct
 }
 
 export async function proxyService(req:Request,res:Response) {
-  if (!/^\/(users|cases|overview(?:\.csv)?|announcements|audit)(?:\/[a-f0-9-]{36}(?:\/replies)?)?$/.test(req.path)) return res.status(404).json({error:"Route unavailable."});
+  if (!/^\/(users|entitlements|cases|overview(?:\.csv)?|announcements|audit)(?:\/[a-f0-9-]{36}(?:\/replies)?)?$/.test(req.path)) return res.status(404).json({error:"Route unavailable."});
   try {
     const r=await requestAuth(req,'/api/service'+req.url,req.method, req.method==='GET'?undefined:JSON.stringify(req.body ?? {}));
     if(r.status>=500) return unavailable(res);

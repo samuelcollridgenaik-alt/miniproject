@@ -67,6 +67,7 @@ class VerifyEmail(EmailAction):
 
 
 class WorkspaceUpdate(Input):
+    indexJob: Annotated[str, StringConstraints(pattern=r"^[a-fA-F0-9-]{36}$")] | None = None
     revision: int
     data: dict
 
@@ -368,20 +369,32 @@ def load_workspace(request: Request, _=Depends(gateway)):
 def save_workspace(payload: WorkspaceUpdate, request: Request, _=Depends(gateway)):
     with engine.begin() as db:
         account = account_for(db, request, lock=True)
-        stored = dict(db.scalar(select(workspaces.c.data).where(workspaces.c.account_id==account.id)))
+        current = db.execute(select(workspaces).where(workspaces.c.account_id==account.id).with_for_update()).one()
+        if current.revision != payload.revision:
+            raise HTTPException(409, "Workspace changed during this request. Please retry.")
+        stored = dict(current.data)
         # Lazily migrate legacy arrays in the same transaction as the version check.
         stored.update(payload.data)
         for name, values in list(stored.items()):
             if not isinstance(values,list): continue
-            db.execute(delete(items).where(items.c.account_id==account.id,items.c.collection==name))
+            match=(items.c.account_id==account.id,items.c.collection==name)
+            prior=dict(db.execute(select(items.c.position,items.c.value).where(*match)).all())
+            db.execute(delete(items).where(*match,items.c.position>=len(values)))
             for pos,value in enumerate(values):
-                db.execute(insert(items).values(account_id=account.id,collection=name,position=pos,value=value))
+                if pos not in prior:
+                    db.execute(insert(items).values(account_id=account.id,collection=name,position=pos,value=value))
+                elif prior[pos]!=value:
+                    db.execute(update(items).where(*match,items.c.position==pos).values(value=value))
             del stored[name]
         changed = db.execute(update(workspaces).where(
             workspaces.c.account_id == account.id, workspaces.c.revision == payload.revision,
         ).values(revision=payload.revision + 1, data=stored))
         if changed.rowcount != 1:
             raise HTTPException(409, "Workspace changed during this request. Please retry.")
+        if payload.indexJob:
+            document = payload.data["documents"][0]
+            count = document["totalChunks"]
+            db.execute(update(jobs).where(jobs.c.account_id==account.id,jobs.c.job_id==payload.indexJob).values(data={"stage":"complete","total":count,"indexed":count},updated_at=now()))
     return {"success": True}
 
 
@@ -430,7 +443,7 @@ def track_job(key: str, payload:JobProgress, request:Request, _=Depends(gateway)
             if db.scalar(select(jobs.c.job_id).where(*where)): raise HTTPException(409,"Index job already exists.")
             db.execute(insert(jobs).values(account_id=user.id,job_id=key,data=payload.model_dump(),updated_at=now()))
         else:
-            db.execute(update(jobs).where(*where).values(data=payload.model_dump(),updated_at=now()))
+            db.execute(update(jobs).where(*where,jobs.c.data["stage"].as_string().not_in(("complete","failed"))).values(data=payload.model_dump(),updated_at=now()))
         return {"success":True}
 
 @app.get("/internal/jobs/{key}")

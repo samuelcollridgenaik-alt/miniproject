@@ -15,12 +15,13 @@ jobs:
       - name: Configure isolated integration stack
         run: |
           cp .env.example .env
+          sed -i s/COGNIFY_PLUS_UPLOAD_DAILY=80/COGNIFY_PLUS_UPLOAD_DAILY=2/ .env
           for key in MYSQL_PASSWORD MYSQL_ROOT_PASSWORD COGNIFY_GATEWAY_SECRET; do
             printf '%s=%s\n' "$key" "$(openssl rand -hex 32)" >> .env
           done
       - run: docker compose --profile dev up --build --wait
       - run: COGNIFY_DOMAIN=ci.example docker compose -f compose.yaml -f compose.production.yaml config --quiet
-      - run: python3 tests/foundation_integration.py
+      - run: COGNIFY_RESTORE_DRILL=1 python3 tests/foundation_integration.py
       - run: npx playwright install --with-deps chromium
       - run: node tests/browser-workspace.mjs
       - if: failure()
