@@ -10,6 +10,7 @@ interface StudyMaterial {
 }
 
 export interface WorkspaceData {
+  evaluations?: {id:string; question:string;documentId:string;page:number|null;at:string;expectedRank:number|null;passages:{documentId:string;citation:string;excerpt:string;similarity:number}[]}[];
   quizzes?: import('../workflows/practice.js').Quiz[];
   reviews?: import('../workflows/practice.js').CardReview[];
   subjects?: {id: string; name: string}[];

@@ -1,3 +1,4 @@
+import {vectorStore} from '../rag/vectorStore.js';
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { currentWorkspace } from '../storage/workspace.js';
@@ -116,4 +117,23 @@ academicRoutes.post('/focus/:action', (req, res) => {
     default: return res.status(404).json({error:'Unknown timer action.'});
   }
   res.json({...timer, completed:ws.data.focusSessions?.length ?? 0});
+});
+
+academicRoutes.get('/evaluation/runs', (_req,res) => res.json({runs:currentWorkspace().data.evaluations ?? []}));
+academicRoutes.post('/evaluation/runs', async (req,res) => {
+  const ws = currentWorkspace();
+  const {question,documentId,page} = req.body;
+  const doc = ws.data.documents?.find(d => d.id === documentId);
+  if (!doc) return res.status(404).json({error:'Expected document not found.'});
+  if (typeof question !== 'string' || !question.trim() || question.length > 2000 ||
+      (page != null && (!Number.isInteger(page) || page < 1 || page > (doc.pageOrSlideCount ?? 1))))
+    return res.status(422).json({error:'Enter a question and a valid source page.'});
+  try {
+    const results = (await vectorStore.search(question,5)).filter(r => r.similarityScore > 0);
+    const rank = results.findIndex(r => r.chunk.documentId === doc.id && (page == null || r.chunk.pageOrSlideNumber === page));
+    const run = {id:randomUUID(), question:question.trim(), documentId, page, at:new Date().toISOString(), expectedRank:rank < 0 ? null : rank+1,
+      passages:results.map(r => ({documentId:r.chunk.documentId,citation:r.citation,excerpt:r.chunk.text.slice(0,240),similarity:r.similarityScore}))};
+    (ws.data.evaluations ??= []).unshift(run); ws.dirty = true;
+    res.json(run);
+  } catch {res.status(503).json({error:'Retrieval evaluation failed. Please retry.'});}
 });

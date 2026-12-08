@@ -20,6 +20,8 @@ jobs:
           done
       - run: docker compose --profile dev up --build --wait
       - run: python3 tests/foundation_integration.py
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/browser-workspace.mjs
       - if: failure()
         run: docker compose --profile dev logs --tail=80
       - if: always()

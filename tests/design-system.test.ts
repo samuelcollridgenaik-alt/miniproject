@@ -37,8 +37,7 @@ const pages = [
   [
     "evaluation",
     React.createElement(EvaluationView, {
-      providers: [],
-      onRefreshProviders: noop,
+      documents: [],
     }),
   ],
   [

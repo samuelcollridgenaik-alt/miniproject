@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { NavTabId } from "./components/NotionSidebar.js";
 import { CommandPalette } from "./components/CommandPalette.js";
 import { LoginPage, hasEmailAction } from "./components/LoginPage.js";
+import { EvaluationView } from "./components/EvaluationView.js";
 import { Workspace } from "./components/Workspace.js";
 import { DocumentsView } from "./components/DocumentsView.js";
 import { StudyMaterialView } from "./components/StudyMaterialView.js";
@@ -202,6 +203,7 @@ export default function App() {
             {activeTab === "comparison" && (
               <ComparisonView documents={documents} />
             )}
+            {activeTab === "evaluation" && <EvaluationView documents={documents} />}
             {activeTab === "review" && <ReviewView documents={documents} />}
             {activeTab === "planner" && <StudyPlannerView />}
           </Workspace>

@@ -49,7 +49,7 @@ function Answer({
         <strong>Cognify</strong>
         <span>
           {answer.provider === "cognify-curriculum"
-            ? "Built-in syllabus engine"
+            ? "Extractive search"
             : answer.model}{" "}
           · {answer.latencyMs} ms
         </span>
@@ -59,10 +59,10 @@ function Answer({
       </React.Suspense>
       <div className="response-grounding">
         {answer.provider === "cognify-curriculum"
-          ? "Built-in reference material / not live AI / verify against your notes"
+          ? "Passages from your course notes"
           : answer.isSufficientlyGrounded
             ? `Source match: ${Math.round(answer.groundingConfidence * 100)}%`
-            : "Curriculum synthesis · verify important details"}{" "}
+            : "Insufficient evidence in your notes"}{" "}
         · {answer.retrievedChunksCount} chunks retrieved
       </div>
       {!!answer.citations?.length && (

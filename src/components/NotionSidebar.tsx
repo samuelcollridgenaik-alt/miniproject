@@ -82,6 +82,7 @@ export const modules = [
     icon: ShieldCheck,
     group: "Intelligence & labs",
   },
+  { id: "evaluation", label: "Retrieval Evaluation", icon: Search, group: "Intelligence & labs" },
 ] as const;
 interface Props {
   activeTab: NavTabId;

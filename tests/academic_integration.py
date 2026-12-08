@@ -69,6 +69,9 @@ def before_restart(alice, bob):
         answer = alice.call("/api/tutor/ask", "POST", {"question": query, "documentIdFilter": doc["id"], "preferredProvider":"cognify-curriculum"})["data"]
         assert answer["isSufficientlyGrounded"] and answer["citations"][0]["pageOrSlide"] == 2
         assert answer["citations"][0]["quoteSnippet"]
+        evaluation = alice.call("/api/evaluation/runs", "POST", {"question":query,"documentId":doc["id"],"page":2})
+        assert evaluation["expectedRank"] and evaluation["passages"]
+        assert bob.call("/api/evaluation/runs")["runs"] == []
         alice.call("/api/documents/" + doc["id"], "DELETE")
         alice.call("/api/tutor/ask", "POST", {"question":query,"documentIdFilter":doc["id"]}, 404)
     subject = alice.call("/api/workspace/subjects","POST",{"name":"Databases"},201)

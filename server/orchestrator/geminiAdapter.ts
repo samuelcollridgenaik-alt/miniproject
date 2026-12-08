@@ -95,7 +95,7 @@ export class GeminiAdapter implements LLMProvider {
       const err = 'Gemini API is unconfigured: Valid Gemini API key is missing.';
       executionLogger.log({
         taskType: 'tutor',
-        provider: 'gemini',
+        provider: this.id,
         model: this.defaultModel,
         latencyMs: 0,
         success: false,
@@ -146,7 +146,7 @@ export class GeminiAdapter implements LLMProvider {
 
       executionLogger.log({
         taskType: 'tutor',
-        provider: 'gemini',
+        provider: this.id,
         model: this.defaultModel,
         latencyMs,
         success: true,
@@ -155,7 +155,7 @@ export class GeminiAdapter implements LLMProvider {
 
       return {
         requestId,
-        provider: 'gemini',
+        provider: this.id,
         model: this.defaultModel,
         text: outputText,
         latencyMs,
@@ -165,7 +165,7 @@ export class GeminiAdapter implements LLMProvider {
       const latencyMs = Date.now() - startTime;
       executionLogger.log({
         taskType: 'tutor',
-        provider: 'gemini',
+        provider: this.id,
         model: this.defaultModel,
         latencyMs,
         success: false,
@@ -176,6 +176,8 @@ export class GeminiAdapter implements LLMProvider {
 
   public async generateEmbedding(text: string): Promise<number[] | null> {
     if (!this.isConfigured()) return null;
+    const began = Date.now();
+    let success = false;
     try {
       const client = this.getClient();
       if (!client) return null;
@@ -191,14 +193,16 @@ export class GeminiAdapter implements LLMProvider {
 
       const response = await Promise.race([embedPromise, timeoutPromise]);
 
-      const embeddingValues = (response as any)?.embedding?.values;
+      const embeddingValues = response.embeddings?.[0]?.values;
       if (Array.isArray(embeddingValues) && embeddingValues.length > 0) {
+        success = true;
         return embeddingValues;
       }
       return null;
     } catch (err) {
-      console.warn('Gemini embedContent failed/timed out, using fast term vectorizer');
       return null;
+    } finally {
+      executionLogger.log({taskType:'tutor',provider:this.id,model:CONFIG.gemini.embeddingModel,success,latencyMs:Date.now()-began});
     }
   }
 }

@@ -6,7 +6,7 @@ export class AnalyticsService {
    * Calculate deterministic topic mastery from persistent quiz attempts
    */
   public calculateTopicMastery(userId?: string): TopicMastery[] {
-    const attempts = storage.getQuizAttempts(userId);
+    const attempts = storage.getQuizAttempts(userId).filter(attempt => attempt.quizId);
     if (attempts.length === 0) {
       return [];
     }
@@ -63,7 +63,7 @@ export class AnalyticsService {
   }
 
   public getOverallStatistics(userId?: string) {
-    const attempts = storage.getQuizAttempts(userId);
+    const attempts = storage.getQuizAttempts(userId).filter(attempt => attempt.quizId);
     const totalQuizzes = attempts.length;
     let totalQuestionsAttempted = 0;
     let totalCorrect = 0;

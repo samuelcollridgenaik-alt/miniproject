@@ -17,6 +17,9 @@ export const storage = {
   removeDocument(id: string) {
     const workspace = currentWorkspace();
     workspace.data.documents = this.getDocuments().filter((document) => document.id !== id);
+    const deckIds = new Set(workspace.data.studyMaterials?.filter(m => m.documentId === id).map(m => m.id));
+    workspace.data.reviews = workspace.data.reviews?.filter(r => !deckIds.has(r.deckId));
+    workspace.data.evaluations = workspace.data.evaluations?.filter(r => r.documentId !== id && !r.passages.some(p => p.documentId === id));
     workspace.data.studyMaterials = workspace.data.studyMaterials?.filter((material) => material.documentId !== id);
     workspace.dirty = true;
   },

@@ -387,7 +387,7 @@ class FeatureMetric(Input):
     route: Annotated[str, StringConstraints(pattern=r"^[/a-zA-Z0-9:_-]{1,100}$")]
     method: Literal["GET", "POST", "PATCH", "PUT", "DELETE", "HEAD"]
     status: int = Field(ge=100, le=599)
-    providers: list[ProviderMetric] = Field(default_factory=list, max_length=64)
+    providers: list[ProviderMetric] = Field(default_factory=list, max_length=1024)
     documentBytes: int | None = Field(default=None, ge=0)
     workspaceBytes: int | None = Field(default=None, ge=0)
 
