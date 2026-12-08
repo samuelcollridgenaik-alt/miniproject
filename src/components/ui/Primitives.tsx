@@ -61,7 +61,7 @@ export function EmptyState({
 export function LoadingState({ label }: { label: string }) {
   return (
     <div role="status" className="ui-empty">
-      <span className="ui-spinner" aria-hidden="true" />
+      <div className="loading-skeleton" aria-hidden="true"><i/><i/><i/></div>
       <p>{label}</p>
     </div>
   );

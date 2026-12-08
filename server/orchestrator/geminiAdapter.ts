@@ -1,6 +1,7 @@
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { LLMProvider, LLMProviderId, LLMRequestOptions, LLMResponse } from '../types.js';
 import { CONFIG } from '../config.js';
+import { checkedOutputLimit } from './usageLimits.js';
 import { executionLogger } from './executionLogger.js';
 
 export class GeminiAdapter implements LLMProvider {
@@ -51,30 +52,8 @@ export class GeminiAdapter implements LLMProvider {
       const client = this.getClient(apiKeyOverride);
       if (!client) throw new Error('Client initialization failed');
 
-      const config: any = {};
-      if (this.defaultModel === 'gemini-3.8-flash') {
-        config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-      }
-
-      const pingPromise = client.models.generateContent({
-        model: this.defaultModel,
-        contents: 'Ping test. Reply with: PONG',
-        config: Object.keys(config).length > 0 ? config : undefined,
-      });
-
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Gemini ping timed out after 14000ms')), 14000)
-      );
-
-      const response = await Promise.race([pingPromise, timeoutPromise]);
-
-      const latencyMs = Date.now() - startTime;
-      const text = response.text || '';
-      return {
-        ok: true,
-        latencyMs,
-        message: `Gemini reachable (${this.defaultModel}): ${text.trim().substring(0, 50)}`,
-      };
+      await client.models.get({model:this.defaultModel,config:{abortSignal:AbortSignal.timeout(3500)}});
+      return {ok:true,latencyMs:Date.now()-startTime,message:'Model available'};
     } catch (err: any) {
       const latencyMs = Date.now() - startTime;
       return {
@@ -86,6 +65,7 @@ export class GeminiAdapter implements LLMProvider {
   }
 
   public async generate(prompt: string, options?: LLMRequestOptions): Promise<LLMResponse> {
+    const outputLimit = checkedOutputLimit(prompt, options?.systemInstruction, options?.maxTokens);
     const startTime = Date.now();
     const requestId = options?.requestId || executionLogger.generateRequestId('gemini');
 
@@ -93,12 +73,10 @@ export class GeminiAdapter implements LLMProvider {
       const err = 'Gemini API is unconfigured: Valid Gemini API key is missing.';
       executionLogger.log({
         taskType: 'tutor',
-        provider: 'gemini',
+        provider: this.id,
         model: this.defaultModel,
         latencyMs: 0,
         success: false,
-        promptSnippet: prompt.substring(0, 100),
-        error: err,
       });
       throw new Error(err);
     }
@@ -109,7 +87,7 @@ export class GeminiAdapter implements LLMProvider {
     }
 
     try {
-      const config: any = {};
+      const config: any = { maxOutputTokens: outputLimit };
       if (options?.systemInstruction) {
         config.systemInstruction = options.systemInstruction;
       }
@@ -121,17 +99,13 @@ export class GeminiAdapter implements LLMProvider {
       }
 
       const timeoutMs = options?.timeoutMs || CONFIG.gemini.timeoutMs || 25000;
-      const generatePromise = client.models.generateContent({
+      config.abortSignal = AbortSignal.timeout(timeoutMs);
+      const response = await client.models.generateContent({
         model: this.defaultModel,
         contents: prompt,
         config: Object.keys(config).length > 0 ? config : undefined,
       });
 
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error(`Gemini ${this.defaultModel} request timed out after ${timeoutMs}ms`)), timeoutMs)
-      );
-
-      const response = await Promise.race([generatePromise, timeoutPromise]);
 
       const latencyMs = Date.now() - startTime;
       const outputText = response.text || '';
@@ -146,18 +120,16 @@ export class GeminiAdapter implements LLMProvider {
 
       executionLogger.log({
         taskType: 'tutor',
-        provider: 'gemini',
+        provider: this.id,
         model: this.defaultModel,
         latencyMs,
         success: true,
-        promptSnippet: prompt.substring(0, 100),
-        responseSnippet: outputText.substring(0, 100),
         usage,
       });
 
       return {
         requestId,
-        provider: 'gemini',
+        provider: this.id,
         model: this.defaultModel,
         text: outputText,
         latencyMs,
@@ -167,12 +139,10 @@ export class GeminiAdapter implements LLMProvider {
       const latencyMs = Date.now() - startTime;
       executionLogger.log({
         taskType: 'tutor',
-        provider: 'gemini',
+        provider: this.id,
         model: this.defaultModel,
         latencyMs,
         success: false,
-        promptSnippet: prompt.substring(0, 100),
-        error: err?.message || String(err),
       });
       throw new Error(`Gemini generation failed: ${err?.message || err}`);
     }
@@ -180,29 +150,31 @@ export class GeminiAdapter implements LLMProvider {
 
   public async generateEmbedding(text: string): Promise<number[] | null> {
     if (!this.isConfigured()) return null;
+    const began = Date.now();
+    let success = false;
+    let tokenCount: number | undefined;
     try {
       const client = this.getClient();
       if (!client) return null;
 
-      const embedPromise = client.models.embedContent({
+      const response = await client.models.embedContent({
         model: CONFIG.gemini.embeddingModel,
         contents: text,
+        config: {abortSignal:AbortSignal.timeout(4000)},
       });
 
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Embedding timeout')), 4000)
-      );
 
-      const response = await Promise.race([embedPromise, timeoutPromise]);
-
-      const embeddingValues = (response as any)?.embedding?.values;
+      tokenCount = response.embeddings?.[0]?.statistics?.tokenCount;
+      const embeddingValues = response.embeddings?.[0]?.values;
       if (Array.isArray(embeddingValues) && embeddingValues.length > 0) {
+        success = true;
         return embeddingValues;
       }
       return null;
     } catch (err) {
-      console.warn('Gemini embedContent failed/timed out, using fast term vectorizer');
       return null;
+    } finally {
+      executionLogger.log({taskType:'tutor',provider:this.id,model:CONFIG.gemini.embeddingModel,success,latencyMs:Date.now()-began,usage:tokenCount === undefined ? undefined : {promptTokens:tokenCount,totalTokens:tokenCount}});
     }
   }
 }

@@ -10,7 +10,7 @@ export interface UserProfile {
   institution?: string;
   program?: string;
   semester?: string;
-  role: "student" | "evaluator" | "faculty";
+  role: "student" | "administrator" | "support";
   createdAt: string;
   hasGeminiKey?: boolean;
   geminiKeyMasked?: string;
@@ -34,10 +34,11 @@ export interface ProviderDiagnostic {
 }
 
 export interface DocumentMeta {
+  subjectId?: string;
   id: string;
   title: string;
   fileName: string;
-  fileType: "pdf" | "pptx" | "txt";
+  fileType: "pdf" | "pptx" | "txt" | "png" | "wav";
   fileSizeBytes: number;
   uploadedAt: string;
   totalChunks: number;
@@ -57,6 +58,7 @@ export interface GroundedAnswerData {
   citations: {
     source: string;
     pageOrSlide?: number;
+    locationKind?: string;
     quoteSnippet: string;
     relevanceScore: number;
   }[];
@@ -174,8 +176,8 @@ export interface StudyPlanData {
     dailyStudyMinutes: number;
     focusTopics: {
       topic: string;
-      currentMastery: number;
-      targetMastery: number;
+      currentMastery: number | null;
+      targetMastery: number | null;
       allocatedMinutes: number;
       activityType:
         | "conceptual_revision"

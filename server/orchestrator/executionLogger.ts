@@ -1,5 +1,7 @@
 import { ExecutionLog, LLMProviderId, LLMUsage } from '../types.js';
 
+import { workspaceContext } from '../storage/workspace.js';
+
 class ExecutionLogger {
   private logs: ExecutionLog[] = [];
   private maxLogs = 500;
@@ -15,7 +17,12 @@ class ExecutionLogger {
       ...entry,
     };
 
-    this.logs.unshift(logItem);
+    const ws = workspaceContext.getStore();
+    if (ws) {
+      (ws.aiEvents ??= []).push({provider:entry.provider,model:entry.model,success:entry.success,latencyMs:entry.latencyMs,
+        promptTokens:entry.usage?.promptTokens,completionTokens:entry.usage?.completionTokens,totalTokens:entry.usage?.totalTokens});
+    }
+    this.logs.unshift({...logItem,promptSnippet:undefined,responseSnippet:undefined,error:undefined});
     if (this.logs.length > this.maxLogs) {
       this.logs = this.logs.slice(0, this.maxLogs);
     }

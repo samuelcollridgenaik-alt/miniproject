@@ -1,0 +1,6 @@
+**
+!requirements.txt
+!*.py
+!alembic.ini
+!migrations/
+!migrations/**

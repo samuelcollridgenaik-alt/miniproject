@@ -30,54 +30,17 @@ export class StudyPlannerService {
       ) / 10;
 
     // Retrieve topic masteries from quiz attempts
-    let masteries = analyticsService.calculateTopicMastery();
-
-    // If no quizzes taken yet, extract topics from uploaded documents
-    if (masteries.length === 0) {
-      const allChunks = vectorStore.getAllChunks();
-      const docs = Array.from(new Set(allChunks.map((c) => c.documentTitle)));
-      if (docs.length > 0) {
-        masteries = docs.map((doc, idx) => ({
-          topic: doc,
-          totalQuestions: 0,
-          correctAnswers: 0,
-          masteryPercentage: 50, // Baseline unassessed
-          classification: "moderate",
-          recommendedAction: "Initial diagnostic assessment needed.",
-        }));
-      } else {
-        masteries = [
-          {
-            topic: "Foundational Theory",
-            totalQuestions: 0,
-            correctAnswers: 0,
-            masteryPercentage: 40,
-            classification: "weak",
-            recommendedAction: "Initial reading",
-          },
-          {
-            topic: "Core Algorithms & Systems",
-            totalQuestions: 0,
-            correctAnswers: 0,
-            masteryPercentage: 50,
-            classification: "moderate",
-            recommendedAction: "Problem solving",
-          },
-        ];
-      }
-    }
-
-    const weakTopics = masteries
-      .filter((m) => m.classification === "weak")
-      .map((m) => m.topic);
-
-    // Mathematical schedule distribution:
-    // Total deficit weights
-    const weights = masteries.map((m) => ({
-      topic: m.topic,
-      mastery: m.masteryPercentage,
-      weight: Math.max(20, 100 - m.masteryPercentage), // Higher weight for lower mastery
+    const masteries = analyticsService.calculateTopicMastery();
+    const weakTopics = masteries.filter(m => m.classification === "weak").map(m => m.topic);
+    const weights: {topic:string;mastery:number|null;weight:number}[] = masteries.map(m => ({
+      topic:m.topic, mastery:m.masteryPercentage, weight:Math.max(20,100-m.masteryPercentage)
     }));
+    if (!weights.length) {
+      const names = storage.getDocuments().map(d => d.title);
+      if (!names.length && params.subjectGoal?.trim()) names.push(params.subjectGoal.trim());
+      if (!names.length) throw Error("Add a course goal or document to create a plan.");
+      for (const topic of new Set(names)) weights.push({topic,mastery:null,weight:1});
+    }
 
     const dailyMinutes = Math.round(dailyAvailableHours * 60);
 
@@ -89,14 +52,8 @@ export class StudyPlannerService {
 
       // Distribute today's minutes among top 2-3 focus topics based on deficit
       // Rotate topics across days so student isn't stuck on just one topic
-      const rotated = [...weights].sort((a, b) => {
-        // Shift priority slightly by day modulo to provide spacing
-        const scoreA = a.weight + ((day * 7) % 19);
-        const scoreB = b.weight + ((day * 11) % 19);
-        return scoreB - scoreA;
-      });
-
-      const todayFocus = rotated.slice(0, Math.min(3, rotated.length));
+      const rotated = weights.slice((day-1)%weights.length).concat(weights.slice(0,(day-1)%weights.length));
+      const todayFocus = rotated.slice(0,3);
 
       const allocations = allocateStudyMinutes(
         dailyMinutes,
@@ -109,7 +66,7 @@ export class StudyPlannerService {
           | "practice_problems"
           | "flashcard_drill"
           | "mock_quiz" =
-          f.mastery < 50
+          f.mastery === null || f.mastery < 50
             ? day % 2 === 1
               ? "conceptual_revision"
               : "flashcard_drill"
@@ -120,10 +77,10 @@ export class StudyPlannerService {
         return {
           topic: f.topic,
           currentMastery: f.mastery,
-          targetMastery: Math.min(95, f.mastery + 25),
+          targetMastery: f.mastery === null ? null : Math.min(100, f.mastery + 25),
           allocatedMinutes: minutes,
           activityType,
-          sourceDocuments: [f.topic],
+          sourceDocuments: storage.getDocuments().filter(d => d.title === f.topic).map(d => d.title),
         };
       });
 
@@ -193,10 +150,7 @@ Provide 3 actionable, high-impact cognitive revision principles tailored to this
       totalStudyHoursAllocated,
       isScheduleMathematicallyFeasible,
       scheduleValidationMessage,
-      weakTopicsTargeted:
-        weakTopics.length > 0
-          ? weakTopics
-          : masteries.slice(0, 2).map((m) => m.topic),
+      weakTopicsTargeted: weakTopics,
       dailySchedule,
       strategicAdvice,
     };

@@ -1,0 +1,35 @@
+name: Foundation verification
+on: [push, pull_request]
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint && npm test && npm run build
+      - name: Configure isolated integration stack
+        run: |
+          cp .env.example .env
+          sed -i s/COGNIFY_PLUS_UPLOAD_DAILY=80/COGNIFY_PLUS_UPLOAD_DAILY=2/ .env
+          for key in MYSQL_PASSWORD MYSQL_ROOT_PASSWORD COGNIFY_GATEWAY_SECRET; do
+            printf '%s=%s\n' "$key" "$(openssl rand -hex 32)" >> .env
+          done
+      - run: docker compose --profile dev up --build --wait
+      - name: Check production origin and exposed ports
+        env:
+          COGNIFY_DOMAIN: ci.example
+        run: |
+          docker compose -f compose.yaml -f compose.production.yaml config --format json |
+            python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert all(s[k]["environment"]["COGNIFY_ORIGIN"]=="https://ci.example" for k in ("web","auth")); assert all(not s[k].get("ports") for k in ("web","auth","mysql")); assert {p["target"] for p in s["edge"]["ports"]}=={80,443}'
+      - run: COGNIFY_RESTORE_DRILL=1 python3 tests/foundation_integration.py
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/browser-workspace.mjs
+      - if: failure()
+        run: docker compose --profile dev logs --tail=80
+      - if: always()
+        run: docker compose --profile dev down -v

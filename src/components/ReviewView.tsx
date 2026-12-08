@@ -1,3 +1,4 @@
+import { sessionFetch } from "../lib/sessionFetch.js";
 import { StatusMessage } from "./ui/Primitives.js";
 import { PageHeading } from "./ui/Primitives.js";
 import React, { useState } from "react";
@@ -19,12 +20,8 @@ export const ReviewView: React.FC<ReviewViewProps> = ({ documents }) => {
   const [contentType, setContentType] = useState<
     "explanation" | "quiz_question" | "summary"
   >("explanation");
-  const [contentToAudit, setContentToAudit] = useState(
-    "Paging completely prevents external fragmentation because memory is allocated in fixed-size page frames. However, internal fragmentation can still occur in the final allocated page.",
-  );
-  const [sourceContext, setSourceContext] = useState(
-    "Paging divides memory into fixed-sized blocks called pages and frames, avoiding external fragmentation. However, it can suffer from internal fragmentation when the last frame allocated to a process is not completely filled.",
-  );
+  const [contentToAudit, setContentToAudit] = useState("");
+  const [sourceContext, setSourceContext] = useState("");
   const [loading, setLoading] = useState(false);
   const [auditResult, setAuditResult] = useState<ContentAuditData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +33,7 @@ export const ReviewView: React.FC<ReviewViewProps> = ({ documents }) => {
     setError(null);
 
     try {
-      const res = await fetch("/api/review/content", {
+      const res = await sessionFetch("/api/review/content", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

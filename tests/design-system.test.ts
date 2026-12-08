@@ -23,7 +23,6 @@ const pages = [
     React.createElement(DocumentsView, {
       documents: [],
       onRefresh: noop,
-      onSeedSample: noop,
     }),
   ],
   ["study", React.createElement(StudyMaterialView, { documents: [] })],
@@ -38,8 +37,7 @@ const pages = [
   [
     "evaluation",
     React.createElement(EvaluationView, {
-      providers: [],
-      onRefreshProviders: noop,
+      documents: [],
     }),
   ],
   [
@@ -53,12 +51,8 @@ const pages = [
       onClose: noop,
       activeProvider: "gemini",
       onSelectProvider: noop,
-      geminiKey: "",
-      onSaveGeminiKey: noop,
-      groqKey: "",
-      onSaveGroqKey: noop,
       providers: [],
-      onRefreshDiagnostics: noop,
+      onRefreshDiagnostics: async () => {},
     }),
   ],
 ] as const;

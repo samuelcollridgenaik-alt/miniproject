@@ -1,5 +1,6 @@
+import { sessionFetch } from "../lib/sessionFetch.js";
 import { apiJson } from "../lib/api.js";
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import { FileText, Library, Plus, Search, Trash2, Upload } from "lucide-react";
 import type { DocumentMeta } from "../types.js";
 import {
@@ -11,14 +12,17 @@ import {
 interface Props {
   documents: DocumentMeta[];
   onRefresh: () => void;
-  onSeedSample: () => void;
 }
-export function DocumentsView({ documents, onRefresh, onSeedSample }: Props) {
+export function DocumentsView({ documents, onRefresh }: Props) {
+  const [media,setMedia]=useState({ocr:false,audio:false,maxMiB:25});
+  useEffect(()=>{let active=true;apiJson<typeof media>("/api/documents/capabilities").then(v=>{if(active)setMedia(v);}).catch(()=>{});return()=>{active=false;};},[]);
+  const accepted=[".pdf",".pptx",".txt",...(media.ocr?[".png"]:[]),...(media.audio?[".wav"]:[])];
   const [pendingDelete, setPendingDelete] = useState<DocumentMeta | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<"upload" | "paste">("upload");
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
+  const [indexStatus,setIndexStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [notice, setNotice] = useState<{
@@ -27,6 +31,20 @@ export function DocumentsView({ documents, onRefresh, onSeedSample }: Props) {
   } | null>(null);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("recent");
+  const [subjects,setSubjects] = useState<{id:string;name:string}[]>([]);
+  const [subjectName,setSubjectName] = useState("");
+  useEffect(() => {
+    let active = true;
+    apiJson<{subjects: typeof subjects}>("/api/workspace/settings").then(data => {if(active) setSubjects(data.subjects);})
+      .catch(() => {if(active) setNotice({tone:"error",text:"Could not load subjects. Refresh to retry."});});
+    return () => {active = false;};
+  },[]);
+  async function addSubject() {
+    try {
+      const subject = await apiJson<{id:string;name:string}>("/api/workspace/subjects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:subjectName})});
+      setSubjects(previous => previous.some(s => s.id === subject.id) ? previous : [...previous,subject]); setSubjectName("");
+    } catch {setNotice({tone:"error",text:"Could not save the subject. Retry."});}
+  }
   const filtered = useMemo(
     () =>
       documents
@@ -44,11 +62,22 @@ export function DocumentsView({ documents, onRefresh, onSeedSample }: Props) {
   );
   async function ingest(body: BodyInit, headers?: HeadersInit) {
     setBusy(true);
-    setNotice(null);
+    setIndexStatus("Uploading document…"); setNotice(null);
+    const job = crypto.randomUUID();
+    const requestHeaders = new Headers(headers);
+    requestHeaders.set("X-Index-Job",job);
+    const poll = window.setInterval(async () => {
+      try {
+        const r = await sessionFetch("/api/documents/progress/"+job);
+        if (!r.ok) return;
+        const j = await r.json();
+        setIndexStatus(j.stage === "indexing" ? `Indexed ${j.indexed} of ${j.total} chunks` : j.stage === "extracting" ? "Extracting document text…" : "Saving index…");
+      } catch { /* The upload response reports the final outcome. */ }
+    },1500);
     try {
       const data = await apiJson<{ chunksCreated: number }>(
         headers ? "/api/documents/text" : "/api/documents/upload",
-        { method: "POST", body, headers },
+        { method: "POST", body, headers:requestHeaders },
       );
       setNotice({
         tone: "success",
@@ -69,17 +98,17 @@ export function DocumentsView({ documents, onRefresh, onSeedSample }: Props) {
               : "Unable to reach the document service. Please retry.",
       });
     } finally {
-      setBusy(false);
+      clearInterval(poll); setBusy(false);
     }
   }
   async function upload(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (!/\.(pdf|pptx|txt)$/i.test(file.name) || file.size > 25 * 1024 * 1024) {
+    if (!accepted.some(ext=>file.name.toLowerCase().endsWith(ext)) || file.size > media.maxMiB * 1024 * 1024) {
       setNotice({
         tone: "error",
-        text: "Choose a PDF, PPTX or TXT file of 25 MB or smaller.",
+        text: "Choose a supported file up to "+media.maxMiB+" MiB.",
       });
       return;
     }
@@ -146,9 +175,7 @@ export function DocumentsView({ documents, onRefresh, onSeedSample }: Props) {
           >
             {refreshing ? "Refreshing…" : "Refresh library"}
           </button>
-          <button className="ui-control ui-button" onClick={onSeedSample}>
-            Load sample notes
-          </button>
+
         </div>
       </div>
       <section className="ui-panel" aria-label="Add course material">
@@ -174,15 +201,14 @@ export function DocumentsView({ documents, onRefresh, onSeedSample }: Props) {
             />
             <h2>Add your course material</h2>
             <p>
-              PDF, PPTX and TXT · up to 25 MB. Page and slide references are
-              retained when available.
+              {accepted.join(", ")} · up to {media.maxMiB} MiB. {media.ocr?"English OCR runs locally on PNG scans.":"Image OCR unavailable."} {media.audio?"WAV uploads are sent to Groq for transcription.":"Audio transcription unavailable."}
             </p>
             <label className="ui-button relative cursor-pointer">
               <Plus size={16} aria-hidden="true" />
               {busy ? "Indexing document…" : "Choose a file"}
               <input
                 type="file"
-                accept=".pdf,.pptx,.txt"
+                accept={accepted.join(",")}
                 aria-label="Upload course document"
                 disabled={busy}
                 onChange={upload}
@@ -251,12 +277,17 @@ export function DocumentsView({ documents, onRefresh, onSeedSample }: Props) {
       </section>
       {busy && (
         <StatusMessage>
-          Processing your document. This may take a moment.
+          {indexStatus}
         </StatusMessage>
       )}
       {notice && (
         <StatusMessage tone={notice.tone}>{notice.text}</StatusMessage>
       )}
+      <form className="ui-panel flex flex-wrap items-center gap-2" onSubmit={e => {e.preventDefault(); void addSubject();}}>
+        <label htmlFor="subject-name">Course subject</label>
+        <input id="subject-name" className="ui-field" maxLength={100} value={subjectName} onChange={e => setSubjectName(e.target.value)} />
+        <button className="ui-button" disabled={!subjectName.trim()}>Add subject</button>
+      </form>
       <section className="ui-panel" aria-label="Indexed documents">
         <div className="ui-data-row mb-4">
           <h2 className="text-base font-semibold">
@@ -297,7 +328,7 @@ export function DocumentsView({ documents, onRefresh, onSeedSample }: Props) {
             description={
               search
                 ? "Try a different title or filename."
-                : "Upload a document, paste notes or load the sample materials to get started."
+                : "Upload a document or paste your notes to get started."
             }
           />
         ) : (
@@ -313,6 +344,7 @@ export function DocumentsView({ documents, onRefresh, onSeedSample }: Props) {
                 <tr>
                   {[
                     "Document",
+                    "Subject",
                     "Format",
                     "Pages / slides",
                     "Chunks",
@@ -344,6 +376,10 @@ export function DocumentsView({ documents, onRefresh, onSeedSample }: Props) {
                         {d.fileName}
                       </p>
                     </td>
+                    <td><select aria-label={`Subject for ${d.title}`} value={d.subjectId ?? ""} onChange={async e => {
+                      try {await apiJson("/api/documents/"+d.id+"/subject",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({subjectId:e.target.value || null})}); onRefresh();}
+                      catch {setNotice({tone:"error",text:"Subject change could not be saved."});}
+                    }}><option value="">Unassigned</option>{subjects.map(s => <option value={s.id} key={s.id}>{s.name}</option>)}</select></td>
                     <td className="p-3 uppercase text-muted">{d.fileType}</td>
                     <td className="p-3">{d.pageOrSlideCount ?? "—"}</td>
                     <td className="p-3">{d.totalChunks}</td>

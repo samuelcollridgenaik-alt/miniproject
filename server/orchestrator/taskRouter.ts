@@ -117,7 +117,7 @@ export class TaskRouter {
     try {
       return await this.executeWithRetry(preferredId, prompt, options);
     } catch (primaryErr: any) {
-      console.warn(`Primary provider [${preferredId}] failed for task [${task}]:`, primaryErr.message);
+      console.warn(`Primary provider [${preferredId}] failed for task [${task}].`);
 
       if (!allowFallback) {
         throw primaryErr;
@@ -128,26 +128,17 @@ export class TaskRouter {
         (id) => id !== preferredId && this.providers[id].isConfigured(id === 'groq' ? undefined : (options?.apiKeyOverride || CONFIG.gemini.apiKey))
       );
 
-      if (candidates.length === 0) {
-        console.log(`[TaskRouter] Primary provider '${preferredId}' unavailable for '${task}'. Activating Cognify Curriculum Engine...`);
-        return await this.providers['cognify-curriculum'].generate(prompt, options);
-      }
-
       for (const fallbackId of candidates) {
         try {
           console.log(`Attempting fallback to provider [${fallbackId}] for task [${task}]...`);
           const response = await this.executeWithRetry(fallbackId, prompt, options);
-          return {
-            ...response,
-            text: `[Note: Executed via fallback provider '${fallbackId}' due to primary '${preferredId}' unavailability]\n\n${response.text}`,
-          };
+          return response;
         } catch (fallbackErr: any) {
-          console.warn(`Fallback provider [${fallbackId}] also failed:`, fallbackErr.message);
+          console.warn(`Fallback provider [${fallbackId}] also failed.`);
         }
       }
 
-      console.log(`[TaskRouter] All remote candidate providers failed for task '${task}'. Activating Cognify Curriculum Engine...`);
-      return await this.providers['cognify-curriculum'].generate(prompt, options);
+      throw new Error('Configured AI providers are unavailable. Please retry.');
     }
   }
 

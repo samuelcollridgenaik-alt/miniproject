@@ -1,5 +1,6 @@
+import { sessionFetch } from "../lib/sessionFetch.js";
 import { PageHeading } from "./ui/Primitives.js";
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { StudyPlanData } from "../types.js";
 import {
   Calendar,
@@ -20,12 +21,22 @@ export const StudyPlannerView: React.FC = () => {
   const [examDate, setExamDate] = useState<string>(defaultDateStr);
   const [dailyHours, setDailyHours] = useState<number>(3);
   const [subjectGoal, setSubjectGoal] = useState<string>(
-    "Master MCA Core Curriculum & Distributed Algorithms",
+    "",
   );
   const [loading, setLoading] = useState(false);
   const [studyPlan, setStudyPlan] = useState<StudyPlanData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [plans,setPlans] = useState<StudyPlanData[]>([]);
+  useEffect(() => {
+    let active = true;
+    sessionFetch("/api/study-plans").then(async r => {
+      if (!r.ok) throw Error();
+      const {data} = await r.json();
+      if (active) {setPlans(data);setStudyPlan(data[0] ?? null);}
+    }).catch(() => {if(active) setError("Could not load saved plans.");});
+    return () => {active = false;};
+  },[]);
   const handleGeneratePlan = async () => {
     if (
       !examDate ||
@@ -44,7 +55,7 @@ export const StudyPlannerView: React.FC = () => {
     setError(null);
 
     try {
-      const res = await fetch("/api/study-plan/generate", {
+      const res = await sessionFetch("/api/study-plan/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -58,7 +69,7 @@ export const StudyPlannerView: React.FC = () => {
       const data = await res.json();
       if (!data.success) throw new Error(data.error);
 
-      setStudyPlan(data.data);
+      setStudyPlan(data.data); setPlans(previous => [data.data,...previous]);
     } catch (err: any) {
       setError(err.message || "Failed to generate study plan");
     } finally {
@@ -68,6 +79,7 @@ export const StudyPlannerView: React.FC = () => {
 
   return (
     <div className="ui-page">
+      {plans.length > 0 && <label>Saved plan <select aria-label="Saved plan" value={studyPlan?.id ?? ""} onChange={e => setStudyPlan(plans.find(p => p.id === e.target.value) ?? null)}>{plans.map(p => <option key={p.id} value={p.id}>{p.examDate} · {p.totalDays} days</option>)}</select></label>}
       {/* Top Banner and Form (Google Calendar Style) */}
       <div className="bg-surface rounded-xl border border-default p-6 ">
         <PageHeading
@@ -268,7 +280,7 @@ export const StudyPlannerView: React.FC = () => {
                             {topic.allocatedMinutes} min
                           </span>
                           <div className="text-[10px] text-muted">
-                            Target: {topic.targetMastery}%
+                            {topic.targetMastery == null ? "Unassessed" : `Target: ${topic.targetMastery}%`}
                           </div>
                         </div>
                       </div>

@@ -1,3 +1,4 @@
+import { sessionFetch } from "../lib/sessionFetch.js";
 import { PageHeading } from "./ui/Primitives.js";
 import React, { useState, useEffect } from "react";
 import { DocumentMeta, FlashcardItem, SummaryData } from "../types.js";
@@ -30,44 +31,26 @@ export const StudyMaterialView: React.FC<StudyMaterialViewProps> = ({
   );
   const [loading, setLoading] = useState(false);
   const [summary, setSummary] = useState<SummaryData | null>(null);
-  const [flashcards, setFlashcards] = useState<FlashcardItem[]>([
-    {
-      id: "fc_1",
-      front:
-        "What are the 4 Coffman conditions required for deadlock to occur?",
-      back: "Mutual Exclusion, Hold and Wait, No Preemption, and Circular Wait. If any one condition is broken, deadlock cannot occur.",
-      topicTag: "Deadlock Characterization",
-      citation: "Operating Systems & Distributed Architectures (Section 4.1)",
-    },
-    {
-      id: "fc_2",
-      front: "How does the Raft consensus algorithm handle leader crash?",
-      back: "Heartbeat timeout triggers a follower to become Candidate, increments currentTerm, votes for itself, and requests votes from peers. The first to gain majority quorum becomes the new leader.",
-      topicTag: "Distributed Consensus",
-      citation: "Operating Systems & Distributed Architectures (Section 7.2)",
-    },
-    {
-      id: "fc_3",
-      front:
-        "What is the fundamental difference between Paging and Segmentation?",
-      back: "Paging divides memory into fixed-size physical blocks (frames) invisible to the programmer, eliminating external fragmentation. Segmentation divides memory into variable-sized logical blocks reflecting user program structure.",
-      topicTag: "Memory Management",
-      citation: "Operating Systems & Distributed Architectures (Section 3.2)",
-    },
-    {
-      id: "fc_4",
-      front: "What does the CAP Theorem state for distributed storage systems?",
-      back: "It is impossible for a distributed data store to simultaneously provide more than two out of three guarantees: Consistency, Availability, and Partition Tolerance.",
-      topicTag: "Distributed Storage",
-      citation: "Operating Systems & Distributed Architectures (Section 6.4)",
-    },
-  ]);
+  const [flashcards, setFlashcards] = useState<FlashcardItem[]>([]);
+  const [deckId, setDeckId] = useState("");
+  const [decks, setDecks] = useState<{id:string;createdAt:string;cards:FlashcardItem[]}[]>([]);
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confidenceRatings, setConfidenceRatings] = useState<
     Record<number, "hard" | "good" | "easy">
   >({});
+
+  useEffect(() => {
+    let active = true;
+    setDeckId(""); setDecks([]); setFlashcards([]); setSummary(null); setCurrentCardIndex(0);
+    if (selectedDocId) sessionFetch("/api/study/library/" + encodeURIComponent(selectedDocId)).then(async r => {
+      if (!r.ok) throw Error();
+      const data = await r.json();
+      if (active) { setDecks(data.decks); setDeckId(data.decks[0]?.id ?? ""); setFlashcards(data.decks[0]?.cards ?? []); setSummary(data.summary); }
+    }).catch(() => {if(active) setError("Could not load saved study material.");});
+    return () => {active = false;};
+  }, [selectedDocId]);
 
   useEffect(() => {
     if (!selectedDocId && documents.length > 0) {
@@ -112,14 +95,12 @@ export const StudyMaterialView: React.FC<StudyMaterialViewProps> = ({
   const handleGenerateSummary = async () => {
     setLoading(true);
     setError(null);
-    const customGeminiKey = localStorage.getItem("cognify_gemini_key") || "";
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    if (customGeminiKey) headers["x-gemini-key"] = customGeminiKey;
 
     try {
-      const res = await fetch("/api/study/summary", {
+      const res = await sessionFetch("/api/study/summary", {
         method: "POST",
         headers,
         body: JSON.stringify({ documentId: selectedDocId || undefined }),
@@ -137,14 +118,12 @@ export const StudyMaterialView: React.FC<StudyMaterialViewProps> = ({
   const handleGenerateFlashcards = async () => {
     setLoading(true);
     setError(null);
-    const customGeminiKey = localStorage.getItem("cognify_gemini_key") || "";
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    if (customGeminiKey) headers["x-gemini-key"] = customGeminiKey;
 
     try {
-      const res = await fetch("/api/study/flashcards", {
+      const res = await sessionFetch("/api/study/flashcards", {
         method: "POST",
         headers,
         body: JSON.stringify({
@@ -158,6 +137,7 @@ export const StudyMaterialView: React.FC<StudyMaterialViewProps> = ({
         throw new Error("No flashcards returned. Try another document.");
       if (data.data.length > 0) {
         setConfidenceRatings({});
+        setDeckId(data.deckId); setDecks(previous => [{id:data.deckId,createdAt:new Date().toISOString(),cards:data.data}, ...previous]);
         setFlashcards(data.data);
         setCurrentCardIndex(0);
         setIsFlipped(false);
@@ -185,16 +165,27 @@ export const StudyMaterialView: React.FC<StudyMaterialViewProps> = ({
     }, 150);
   };
 
-  const handleRate = (rating: "hard" | "good" | "easy") => {
-    setConfidenceRatings((prev) => ({ ...prev, [currentCardIndex]: rating }));
-    handleNextCard();
+  const handleRate = async (rating: "hard" | "good" | "easy") => {
+    const card = flashcards[currentCardIndex];
+    if (!card || loading) return;
+    setLoading(true);
+    try {
+      const response = await sessionFetch("/api/study/reviews", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({deckId,cardId:card.id,rating})});
+      if (!response.ok) throw Error();
+      const remaining = flashcards.filter(c => c.id !== card.id);
+      setDecks(prev => prev.map(d => d.id === deckId ? {...d,cards:remaining} : d));
+      setFlashcards(remaining); setCurrentCardIndex(0); setIsFlipped(false);
+    } catch { setError("Could not save this review. Please retry."); }
+    finally { setLoading(false); }
   };
 
   const currentCard = flashcards[currentCardIndex];
 
   return (
     <div className="ui-page max-w-4xl mx-auto animate-in fade-in duration-200">
-      {/* Header with clean unboxed metadata */}
+      {decks.length > 0 && <label>Saved deck <select aria-label="Saved deck" value={deckId} onChange={e => {
+        const deck = decks.find(d => d.id === e.target.value); if (deck) {setDeckId(deck.id); setFlashcards(deck.cards); setCurrentCardIndex(0); setIsFlipped(false);}
+      }}>{decks.map(d => <option key={d.id} value={d.id}>{new Date(d.createdAt).toLocaleString()} · {d.cards.length} due</option>)}</select></label>}
       <div className="border-b border-default pb-4">
         <div className="flex items-center gap-2 text-xs text-muted mb-2">
           <span>Cognify Workspace</span>
@@ -267,8 +258,8 @@ export const StudyMaterialView: React.FC<StudyMaterialViewProps> = ({
 
       <p className="text-xs text-muted">
         Initial cards are bundled practice material. Generate cards to use the
-        selected course notes. Reference labels are not independent
-        verification.
+        selected course notes. Offline cards use fill-in-the-blank excerpts;
+        check the source for context.
       </p>
       {flashcards.length > 0 &&
         Object.keys(confidenceRatings).length === flashcards.length && (
@@ -306,7 +297,7 @@ export const StudyMaterialView: React.FC<StudyMaterialViewProps> = ({
               <div className="p-12 text-center rounded-2xl border border-dashed border-default bg-surface">
                 <Layers className="w-8 h-8 text-muted mx-auto mb-2" />
                 <p className="text-xs text-secondary text-muted">
-                  No flashcards generated yet for this module.
+                  {deckId ? "No cards due in this deck." : "Generate your first deck from your notes."}
                 </p>
                 <button
                   onClick={handleGenerateFlashcards}

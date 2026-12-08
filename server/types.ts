@@ -10,7 +10,7 @@ export interface UserProfile {
   institution?: string;
   program?: string;
   semester?: string;
-  role: "student" | "evaluator" | "faculty";
+  role: "student" | "administrator" | "support";
   createdAt: string;
   password?: string;
   geminiApiKey?: string;
@@ -91,18 +91,20 @@ export interface ExecutionLog {
   model: string;
   latencyMs: number;
   success: boolean;
-  promptSnippet: string;
+  promptSnippet?: string;
   responseSnippet?: string;
   error?: string;
   usage?: LLMUsage;
 }
 
 export interface DocumentMetadata {
+  sha256?: string;
+  subjectId?: string;
   id: string;
   userId?: string;
   title: string;
   fileName: string;
-  fileType: "pdf" | "pptx" | "txt";
+  fileType: "pdf" | "pptx" | "txt" | "png" | "wav";
   fileSizeBytes: number;
   uploadedAt: string;
   totalChunks: number;
@@ -111,6 +113,9 @@ export interface DocumentMetadata {
 }
 
 export interface DocumentChunk {
+  fileType?: DocumentMetadata["fileType"];
+  lexical?: Record<string,number>;
+  embeddingModel?: string;
   id: string;
   documentId: string;
   documentTitle: string;
@@ -140,6 +145,7 @@ export interface GroundedAnswer {
   citations: {
     source: string;
     pageOrSlide?: number;
+    locationKind?: string;
     quoteSnippet: string;
     relevanceScore: number;
   }[];
@@ -170,6 +176,7 @@ export interface QuizAttemptItem {
 }
 
 export interface QuizAttempt {
+  quizId?: string;
   id: string;
   userId?: string;
   quizTitle: string;
@@ -230,8 +237,8 @@ export interface StudyPlanDay {
   dailyStudyMinutes: number;
   focusTopics: {
     topic: string;
-    currentMastery: number;
-    targetMastery: number;
+    currentMastery: number | null;
+    targetMastery: number | null;
     allocatedMinutes: number;
     activityType:
       | "conceptual_revision"

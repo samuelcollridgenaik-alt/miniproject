@@ -486,3 +486,15 @@
   margin: 16px 0 24px;
   overflow-wrap: anywhere;
 }
+
+.loading-skeleton { display:grid; gap:.4rem; width:min(18rem,85%); margin:0 auto .8rem; }
+.loading-skeleton i { height:.55rem; border-radius:.2rem; background:currentColor; opacity:.12; animation:skeleton-breathe 1.5s ease-in-out infinite alternate; }
+.loading-skeleton i:last-child { width:65%; }
+@keyframes skeleton-breathe { to { opacity:.25; } }
+@media (prefers-reduced-motion: reduce) { .loading-skeleton i { animation:none; } }
+@media (max-width: 767px) {
+  .ui-auth-page {
+    flex-direction: column;
+    justify-content: safe center;
+  }
+}

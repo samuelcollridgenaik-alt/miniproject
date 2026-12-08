@@ -1,0 +1,36 @@
+services:
+  mysql:
+    restart: unless-stopped
+  auth:
+    restart: unless-stopped
+    environment:
+      COGNIFY_ORIGIN: https://${COGNIFY_DOMAIN:?Set the public hostname}
+  web:
+    restart: unless-stopped
+    ports: !reset []
+    networks: [default, ingress]
+    environment:
+      COGNIFY_ORIGIN: https://${COGNIFY_DOMAIN:?Set the public hostname}
+      COGNIFY_TRUST_PROXY: 172.29.243.2
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      COGNIFY_DOMAIN: ${COGNIFY_BACKEND_DOMAIN:-${COGNIFY_DOMAIN:?Set the public hostname}}
+    ports: ["80:80","443:443"]
+    networks:
+      ingress:
+        ipv4_address: 172.29.243.2
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    depends_on:
+      web:
+        condition: service_healthy
+networks:
+  ingress:
+    ipam:
+      config:
+        - subnet: 172.29.243.0/28
+volumes:
+  certificates:

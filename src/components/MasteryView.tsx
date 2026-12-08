@@ -1,3 +1,4 @@
+import { sessionFetch } from "../lib/sessionFetch.js";
 import { StatusMessage, LoadingState } from "./ui/Primitives.js";
 import { PageHeading } from "./ui/Primitives.js";
 import React, { useEffect, useState } from "react";
@@ -29,7 +30,7 @@ export const MasteryView: React.FC<MasteryViewProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/analytics/mastery");
+      const res = await sessionFetch("/api/analytics/mastery");
       const data = await res.json();
       if (!res.ok || !data.success)
         throw new Error(data.error || "Unable to load learning analytics.");

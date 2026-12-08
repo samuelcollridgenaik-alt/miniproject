@@ -1,235 +1,228 @@
+import {recognizePng,transcribeWav,MediaUnavailable} from "./media.js";
+import path from "node:path";
+import yauzl from "yauzl";
+import { XMLParser } from "fast-xml-parser";
+
 export interface ExtractedPage {
   pageOrSlideNumber: number;
   text: string;
 }
-
 export interface ExtractedDocument {
   title: string;
-  fileType: 'pdf' | 'pptx' | 'txt';
+  fileType: "pdf" | "pptx" | "txt" | "png" | "wav";
   pages: ExtractedPage[];
   fullText: string;
   totalCharacters: number;
   totalCount: number;
 }
-
-export class DocumentExtractor {
-  /**
-   * Extract plain text files (.txt, .md, .csv)
-   */
-  public extractTxt(buffer: Buffer, fileName: string): ExtractedDocument {
-    const text = buffer.toString('utf-8');
-    // Split by sections or paragraphs if possible
-    const paragraphs = text.split(/\n\s*\n/).filter((p) => p.trim().length > 0);
-    const pages: ExtractedPage[] = [];
-
-    if (paragraphs.length > 0) {
-      // Group every 3-4 paragraphs into logical "pages" or sections
-      let currentSection = '';
-      let pageNum = 1;
-
-      for (let i = 0; i < paragraphs.length; i++) {
-        currentSection += (currentSection ? '\n\n' : '') + paragraphs[i];
-        if (currentSection.length > 1500 || i === paragraphs.length - 1) {
-          pages.push({
-            pageOrSlideNumber: pageNum++,
-            text: currentSection.trim(),
-          });
-          currentSection = '';
-        }
-      }
-    } else {
-      pages.push({
-        pageOrSlideNumber: 1,
-        text: text.trim(),
-      });
-    }
-
-    const title = fileName.replace(/\.[^/.]+$/, '');
-    return {
-      title,
-      fileType: 'txt',
-      pages,
-      fullText: text,
-      totalCharacters: text.length,
-      totalCount: pages.length,
+export class DocumentInputError extends Error {}
+const limit = 500_000;
+function result(
+  fileName: string,
+  fileType: ExtractedDocument["fileType"],
+  pages: ExtractedPage[],
+  totalCount: number,
+) {
+  const fullText = pages.map((p) => p.text).join("\n\n");
+  if (!fullText.trim())
+    throw new DocumentInputError(
+      "No readable text. Upload a text-based document.",
+    );
+  if (fullText.length > limit)
+    throw new DocumentInputError(
+      "Document exceeds 500,000 extracted characters.",
+    );
+  return {
+    title: path.basename(fileName, path.extname(fileName)),
+    fileType,
+    pages,
+    fullText,
+    totalCharacters: fullText.length,
+    totalCount,
+  };
+}
+async function slideParts(buffer: Buffer): Promise<Map<string, string>> {
+  const zip = await new Promise<yauzl.ZipFile>((resolve, reject) =>
+    yauzl.fromBuffer(buffer, { lazyEntries: true }, (e, z) =>
+      e || !z ? reject(e) : resolve(z),
+    ),
+  );
+  return new Promise((resolve, reject) => {
+    const parts = new Map<string, string>();
+    let expanded = 0;
+    const fail = () => {
+      zip.close();
+      reject(new DocumentInputError("Invalid or oversized slide archive."));
     };
-  }
-
-  /**
-   * Extract PDF files using pdf-parse with page tracking
-   */
-  public async extractPdf(buffer: Buffer, fileName: string): Promise<ExtractedDocument> {
-    const title = fileName.replace(/\.[^/.]+$/, '');
+    if (zip.entryCount > 4000) return fail();
+    zip.on("error", fail);
+    zip.on("end", () => resolve(parts));
+    zip.on("entry", (entry: yauzl.Entry) => {
+      if (
+        !/^(ppt\/slides\/slide\d+\.xml|ppt\/presentation\.xml|ppt\/_rels\/presentation\.xml\.rels)$/.test(
+          entry.fileName,
+        )
+      )
+        return zip.readEntry();
+      expanded += entry.uncompressedSize;
+      if (
+        expanded > 16_000_000 ||
+        entry.uncompressedSize > 2_000_000 ||
+        parts.has(entry.fileName)
+      )
+        return fail();
+      zip.openReadStream(entry, (error, stream) => {
+        if (error || !stream) return fail();
+        const chunks: Buffer[] = [];
+        let bytes = 0;
+        stream.on("error", fail);
+        stream.on("data", (chunk: Buffer) => {
+          bytes += chunk.length;
+          if (bytes > entry.uncompressedSize) {
+            stream.destroy();
+            fail();
+            return;
+          }
+          chunks.push(chunk);
+        });
+        stream.on("end", () => {
+          const xml = Buffer.concat(chunks).toString("utf8");
+          if (/<!DOCTYPE|<!ENTITY/i.test(xml)) return fail();
+          parts.set(entry.fileName, xml);
+          zip.readEntry();
+        });
+      });
+    });
+    zip.readEntry();
+  });
+}
+function asArray<T>(value: T | T[] | undefined): T[] {
+  return value === undefined ? [] : Array.isArray(value) ? value : [value];
+}
+export class DocumentExtractor {
+  extractTxt(buffer: Buffer, fileName: string) {
+    let text: string;
     try {
-      // Dynamic import to handle ESM/CJS interop cleanly
-      const pdfModule = await import('pdf-parse');
-      const pdfParse = (pdfModule as any).default || pdfModule;
-
-      const pageTexts: string[] = [];
-
-      // Custom page renderer to capture page-by-page text
-      const options = {
-        pagerender: (pageData: any) => {
-          return pageData.getTextContent().then((textContent: any) => {
-            let lastY: number | null = null;
-            let text = '';
-            for (const item of textContent.items) {
-              if (lastY === item.transform[5] || !lastY) {
-                text += item.str;
-              } else {
-                text += '\n' + item.str;
-              }
-              lastY = item.transform[5];
-            }
-            pageTexts.push(text);
-            return text;
-          });
-        },
-      };
-
-      const data = await pdfParse(buffer, options);
+      text = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+    } catch {
+      throw new DocumentInputError("Text files must use UTF-8.");
+    }
+    if (/[\x00-\x08\x0e-\x1f]/.test(text))
+      throw new DocumentInputError("Binary content is not a text document.");
+    return result(fileName, "txt", [{ pageOrSlideNumber: 1, text }], 1);
+  }
+  async extractPdf(buffer: Buffer, fileName: string) {
+    if (!buffer.subarray(0, 5).equals(Buffer.from("%PDF-")))
+      throw new DocumentInputError("Invalid PDF signature.");
+    const { PDFParse } = await import("pdf-parse");
+    const parser = new PDFParse({
+      data: new Uint8Array(buffer),
+      isEvalSupported: false,
+      useSystemFonts: false,
+    });
+    try {
+      const info = await parser.getInfo();
+      if (info.total > 300)
+        throw new DocumentInputError("Limit PDFs to 300 pages.");
       const pages: ExtractedPage[] = [];
-
-      if (pageTexts.length > 0) {
-        pageTexts.forEach((pText, idx) => {
-          if (pText.trim().length > 0) {
-            pages.push({
-              pageOrSlideNumber: idx + 1,
-              text: pText.trim(),
-            });
-          }
-        });
+      let length = 0;
+      for (let n = 1; n <= info.total; n++) {
+        const page = (await parser.getText({ partial: [n], pageJoiner: "" }))
+          .pages[0];
+        if (!page) continue;
+        length += page.text.length;
+        if (length > limit)
+          throw new DocumentInputError("Document is too long.");
+        pages.push({ pageOrSlideNumber: page.num, text: page.text });
       }
-
-      // Fallback if custom pagerender didn't populate
-      if (pages.length === 0) {
-        const fullText = data.text || '';
-        // Split by page form feed characters if present
-        const parts = fullText.split(/\f/);
-        parts.forEach((part: string, idx: number) => {
-          if (part.trim().length > 0) {
-            pages.push({
-              pageOrSlideNumber: idx + 1,
-              text: part.trim(),
-            });
-          }
-        });
-
-        if (pages.length === 0 && fullText.trim().length > 0) {
-          pages.push({
-            pageOrSlideNumber: 1,
-            text: fullText.trim(),
-          });
-        }
-      }
-
-      const fullText = pages.map((p) => p.text).join('\n\n');
-      return {
-        title,
-        fileType: 'pdf',
-        pages,
-        fullText,
-        totalCharacters: fullText.length,
-        totalCount: data.numpages || pages.length,
-      };
-    } catch (err: any) {
-      console.warn('PDF parser encountered error, attempting raw text recovery:', err.message);
-      // Fallback: extract ASCII strings from PDF stream
-      const rawString = buffer.toString('latin1');
-      const extractedText = rawString
-        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\xFF]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-
-      return {
-        title,
-        fileType: 'pdf',
-        pages: [{ pageOrSlideNumber: 1, text: extractedText.substring(0, 10000) }],
-        fullText: extractedText.substring(0, 10000),
-        totalCharacters: extractedText.length,
-        totalCount: 1,
-      };
+      return result(fileName, "pdf", pages, info.total);
+    } finally {
+      await parser.destroy();
     }
   }
-
-  /**
-   * Extract PPTX files (extract slide text from XML structures)
-   */
-  public async extractPptx(buffer: Buffer, fileName: string): Promise<ExtractedDocument> {
-    const title = fileName.replace(/\.[^/.]+$/, '');
-    const pages: ExtractedPage[] = [];
-
+  async extractPptx(buffer: Buffer, fileName: string) {
+    const parts = await slideParts(buffer);
+    const parser = new XMLParser({
+      ignoreAttributes: false,
+      parseTagValue: false,
+      processEntities: false,
+    });
+    const presentation = parser.parse(parts.get("ppt/presentation.xml") ?? "")[
+      "p:presentation"
+    ];
+    const relationships = parser.parse(
+      parts.get("ppt/_rels/presentation.xml.rels") ?? "",
+    ).Relationships;
+    const slides = asArray<any>(presentation?.["p:sldIdLst"]?.["p:sldId"]);
+    if (!slides.length || slides.length > 300)
+      throw new DocumentInputError("Invalid or oversized presentation.");
+    const refs = new Map(
+      asArray<any>(relationships?.Relationship)
+        .filter(
+          (r) => !r["@_TargetMode"] && String(r["@_Type"]).endsWith("/slide"),
+        )
+        .map((r) => [r["@_Id"], r["@_Target"]]),
+    );
+    const ordered = new XMLParser({
+      preserveOrder: true,
+      parseTagValue: false,
+      trimValues: false,
+      processEntities: false,
+    });
+    const textNodes = (nodes: Record<string, any>[], words: string[]) => {
+      for (const node of nodes)
+        for (const [key, value] of Object.entries(node)) {
+          if (key === "a:t")
+            words.push(
+              value
+                .map((v: Record<string, string>) => v["#text"] ?? "")
+                .join(""),
+            );
+          else if (Array.isArray(value)) textNodes(value, words);
+        }
+    };
+    const pages = slides.map((slide, index) => {
+      const target = refs.get(slide["@_r:id"]);
+      const key =
+        typeof target === "string"
+          ? path.posix.resolve("/ppt", target).slice(1)
+          : "";
+      const xml = parts.get(key);
+      if (!xml || !/^ppt\/slides\/slide\d+\.xml$/.test(key))
+        throw new DocumentInputError("Missing slide content.");
+      const words: string[] = [];
+      textNodes(ordered.parse(xml), words);
+      return {
+        pageOrSlideNumber: index + 1,
+        text: words
+          .join(" ")
+          .replace(
+            /&(amp|lt|gt|quot|apos);/g,
+            (_, name: string) =>
+              ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" })[name] ??
+              "",
+          ),
+      };
+    });
+    return result(fileName, "pptx", pages, pages.length);
+  }
+  async extract(buffer: Buffer, fileName: string) {
+    const ext = path.extname(fileName).toLowerCase();
     try {
-      // PPTX is a zip archive. We can scan for slide texts or text nodes
-      const content = buffer.toString('utf-8');
-      // Look for XML tags <a:t>...</a:t> (PowerPoint text elements)
-      const slideMatches = content.match(/<p:sp>[\s\S]*?<\/p:sp>/g) || [];
-      const textMatches = content.match(/<a:t>([\s\S]*?)<\/a:t>/g) || [];
-
-      let combinedText = '';
-      if (textMatches.length > 0) {
-        const words = textMatches
-          .map((m) => m.replace(/<[^>]+>/g, '').trim())
-          .filter((w) => w.length > 0);
-        
-        // Chunk into artificial slides of ~100 words
-        let currentSlide = '';
-        let slideIndex = 1;
-
-        for (let i = 0; i < words.length; i++) {
-          currentSlide += ' ' + words[i];
-          if (currentSlide.length > 500 || i === words.length - 1) {
-            pages.push({
-              pageOrSlideNumber: slideIndex++,
-              text: currentSlide.trim(),
-            });
-            currentSlide = '';
-          }
-        }
-        combinedText = pages.map((p) => p.text).join('\n\n');
+      if (ext === ".png" || ext === ".wav") {
+        const text=ext===".png"?await recognizePng(buffer):await transcribeWav(buffer);
+        return result(fileName,ext===".png"?"png":"wav",[{pageOrSlideNumber:1,text}],1);
       }
-
-      if (pages.length === 0) {
-        // Fallback: string clean
-        const clean = buffer.toString('utf-8').replace(/[^\x20-\x7E\n]/g, ' ').replace(/\s+/g, ' ').trim();
-        pages.push({
-          pageOrSlideNumber: 1,
-          text: clean.substring(0, 5000),
-        });
-        combinedText = pages[0].text;
-      }
-
-      return {
-        title,
-        fileType: 'pptx',
-        pages,
-        fullText: combinedText,
-        totalCharacters: combinedText.length,
-        totalCount: pages.length,
-      };
-    } catch (err: any) {
-      console.warn('PPTX parsing error:', err.message);
-      return {
-        title,
-        fileType: 'pptx',
-        pages: [{ pageOrSlideNumber: 1, text: `Extracted slide deck: ${title}` }],
-        fullText: `Extracted slide deck: ${title}`,
-        totalCharacters: 100,
-        totalCount: 1,
-      };
-    }
-  }
-
-  public async extract(buffer: Buffer, fileName: string): Promise<ExtractedDocument> {
-    const ext = fileName.split('.').pop()?.toLowerCase();
-    if (ext === 'pdf') {
-      return this.extractPdf(buffer, fileName);
-    } else if (ext === 'pptx' || ext === 'ppt') {
-      return this.extractPptx(buffer, fileName);
-    } else {
-      return this.extractTxt(buffer, fileName);
+      if (ext === ".pdf") return await this.extractPdf(buffer, fileName);
+      if (ext === ".pptx") return await this.extractPptx(buffer, fileName);
+      if (ext === ".txt") return this.extractTxt(buffer, fileName);
+      throw new DocumentInputError("Choose a PDF, PPTX or TXT file.");
+    } catch (error) {
+      if (error instanceof MediaUnavailable || error instanceof DocumentInputError) throw error;
+      throw new DocumentInputError(
+        "This file could not be read. Check its format or export it again.",
+      );
     }
   }
 }
-
 export const documentExtractor = new DocumentExtractor();

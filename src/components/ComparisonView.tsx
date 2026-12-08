@@ -1,3 +1,4 @@
+import { sessionFetch } from "../lib/sessionFetch.js";
 import { LoadingState, PageHeading } from "./ui/Primitives.js";
 import React, { useState } from "react";
 import { DocumentMeta, ModelComparisonData } from "../types.js";
@@ -33,14 +34,12 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
     setLoading(true);
     setError(null);
 
-    const customGeminiKey = localStorage.getItem("cognify_gemini_key") || "";
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    if (customGeminiKey) headers["x-gemini-key"] = customGeminiKey;
 
     try {
-      const res = await fetch("/api/models/compare", {
+      const res = await sessionFetch("/api/models/compare", {
         method: "POST",
         headers,
         body: JSON.stringify({

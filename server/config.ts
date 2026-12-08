@@ -7,11 +7,11 @@ export const CONFIG = {
     apiKey: process.env.GEMINI_API_KEY || '',
     model: process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite',
     reasoningModel: 'gemini-3.8-flash',
-    embeddingModel: 'gemini-embedding-2-preview',
+    embeddingModel: process.env.GEMINI_EMBEDDING_MODEL || 'gemini-embedding-001',
     timeoutMs: 25000,
   },
   geminiLite: {
-    model: 'gemini-3.1-flash-lite',
+    model: process.env.GEMINI_LITE_MODEL || 'gemini-3.1-flash-lite',
     timeoutMs: 15000,
   },
   groq: {
@@ -42,3 +42,7 @@ export const CONFIG = {
     url: process.env.BACKEND_PYTHON_URL || 'http://localhost:8000',
   },
 };
+
+for (const model of [CONFIG.gemini.model,CONFIG.geminiLite.model,CONFIG.gemini.embeddingModel,CONFIG.groq.model]) {
+  if(!/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}$/.test(model))throw Error('Invalid provider model identifier.');
+}

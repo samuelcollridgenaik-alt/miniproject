@@ -1,0 +1,76 @@
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: cognify
+      MYSQL_USER: cognify
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Generate a MySQL app password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Generate a MySQL root password}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -h 127.0.0.1 -u cognify --password=\"$$MYSQL_PASSWORD\" cognify -e 'SELECT 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 25
+
+  mailpit:
+    image: axllent/mailpit:v1.24
+    profiles: ["dev"]
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  auth:
+    build: ./backend_python
+    environment:
+      COGNIFY_DATABASE_URL: mysql+pymysql://cognify:${MYSQL_PASSWORD:?Generate a MySQL app password}@mysql/cognify
+      COGNIFY_GATEWAY_SECRET: ${COGNIFY_GATEWAY_SECRET:?Generate a gateway secret}
+      COGNIFY_ORIGIN: ${COGNIFY_ORIGIN:?Set your app origin}
+      COGNIFY_MODEL_PRICES: ${COGNIFY_MODEL_PRICES:-}
+      COGNIFY_STANDARD_AI_DAILY: ${COGNIFY_STANDARD_AI_DAILY:-100}
+      COGNIFY_STANDARD_UPLOAD_DAILY: ${COGNIFY_STANDARD_UPLOAD_DAILY:-20}
+      COGNIFY_PLUS_AI_DAILY: ${COGNIFY_PLUS_AI_DAILY:-400}
+      COGNIFY_PLUS_UPLOAD_DAILY: ${COGNIFY_PLUS_UPLOAD_DAILY:-80}
+      COGNIFY_SMTP_HOST: ${COGNIFY_SMTP_HOST:?Set the SMTP host}
+      COGNIFY_SMTP_PORT: ${COGNIFY_SMTP_PORT:-587}
+      COGNIFY_SMTP_MODE: ${COGNIFY_SMTP_MODE:-starttls}
+      COGNIFY_SMTP_USER: ${COGNIFY_SMTP_USER:-}
+      COGNIFY_SMTP_PASSWORD: ${COGNIFY_SMTP_PASSWORD:-}
+      COGNIFY_MAIL_FROM: ${COGNIFY_MAIL_FROM:?Set your sender address}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8000/health', headers={'X-Cognify-Gateway':os.environ['COGNIFY_GATEWAY_SECRET']}), timeout=2).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  web:
+    build: .
+    environment:
+      COGNIFY_ORIGIN: ${COGNIFY_ORIGIN:?Set your app origin}
+      COGNIFY_GATEWAY_SECRET: ${COGNIFY_GATEWAY_SECRET:?Generate a gateway secret}
+      COGNIFY_TRUST_PROXY: ${COGNIFY_TRUST_PROXY:-}
+      BACKEND_PYTHON_URL: http://auth:8000
+      COGNIFY_OCR_ENABLED: ${COGNIFY_OCR_ENABLED:-true}
+      COGNIFY_UPLOAD_MIB: ${COGNIFY_UPLOAD_MIB:-25}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
+      GEMINI_LITE_MODEL: ${GEMINI_LITE_MODEL:-gemini-3.1-flash-lite}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
+    ports:
+      - "127.0.0.1:${COGNIFY_HTTP_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>{if(!r.ok) process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      auth:
+        condition: service_healthy
+
+volumes:
+  mysql-data:

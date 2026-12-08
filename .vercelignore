@@ -3,3 +3,6 @@ backend_python/**
 .data
 .data/**
 deploy_github.sh
+.env*
+report/
+*.docx
