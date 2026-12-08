@@ -1,37 +1,33 @@
 import type { Request, Response, NextFunction } from "express";
-import { currentWorkspace } from "../storage/workspace.js";
+import { requestAuth } from "../auth/gateway.js";
 
-interface Job {
-  stage: "extracting" | "indexing" | "saving" | "complete" | "failed";
-  indexed: number;
-  total: number;
-}
-const jobs = new Map<string, Job>();
-function jobKey(id: string) {
-  return currentWorkspace().user.id + "/" + id;
-}
-export function beginIndex(req: Request, res: Response, next: NextFunction) {
+export async function beginIndex(req: Request, res: Response, next: NextFunction) {
   const id = req.get("x-index-job");
   if (!id) return next();
   if (!/^[a-f0-9-]{36}$/i.test(id))
     return res.status(400).json({ error: "Invalid indexing request." });
-  const key = jobKey(id);
-  if (jobs.has(key))
-    return res.status(409).json({ error: "Indexing request already exists." });
-  const job: Job = { stage: "extracting", indexed: 0, total: 0 };
-  jobs.set(key, job);
-  res.locals.indexJob = job;
-  const finish = () => {
-    job.stage =
-      res.writableFinished && res.statusCode < 400 ? "complete" : "failed";
-    setTimeout(() => jobs.delete(key), 60000).unref();
-  };
-  res.once("close", finish);
+  const path="/internal/jobs/"+id;
+  const job={stage:"extracting",indexed:0,total:0};
+  const save=()=>requestAuth(req,path,"PUT",JSON.stringify(job));
+  try {
+    const result=await save();
+    if(!result.ok)return res.status(result.status).json(await result.json());
+  } catch {return res.status(503).json({error:"Indexing status unavailable."});}
+  res.locals.indexJob=job;
+  let pending=Promise.resolve();
+  const update=()=>{pending=pending.then(async()=>{if(!(await save()).ok)throw Error();}).catch(()=>console.warn("Index status update failed"));};
+  const timer=setInterval(update,3000);
+  res.once("close",()=>{
+    clearInterval(timer);
+    job.stage=res.writableFinished && res.statusCode<400?"complete":"failed";
+    update();
+  });
   next();
 }
-export function readIndex(req: Request, res: Response) {
-  const job = jobs.get(jobKey(String(req.params.id)));
-  if (!job)
-    return res.status(404).json({ error: "Indexing status unavailable." });
-  res.json(job);
+export async function readIndex(req:Request,res:Response){
+  if(!/^[a-f0-9-]{36}$/i.test(String(req.params.id)))return res.status(404).json({error:"Unknown job."});
+  try{
+    const r=await requestAuth(req,"/internal/jobs/"+req.params.id,"GET");
+    res.status(r.status).json(await r.json());
+  }catch{res.status(503).json({error:"Index status unavailable."});}
 }

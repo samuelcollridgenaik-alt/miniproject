@@ -32,6 +32,7 @@ export type NavTabId =
   | "comparison"
   | "review"
   | "planner"
+  | "service"
   | "evaluation";
 export const modules = [
   {
@@ -82,6 +83,7 @@ export const modules = [
     icon: ShieldCheck,
     group: "Intelligence & labs",
   },
+  { id: "service", label: "Support & operations", icon: ShieldCheck, group: "Learning workspace" },
   { id: "evaluation", label: "Retrieval Evaluation", icon: Search, group: "Intelligence & labs" },
 ] as const;
 interface Props {

@@ -78,7 +78,7 @@ def main():
     alice.call("/api/auth/register", "POST", {"email": "origin@example.com"}, 403,
                headers={"Origin": "https://other.example"})
     email, alice_id = registered(alice, "alice")
-    bob_email, _ = registered(bob, "bob")
+    bob_email, bob_id = registered(bob, "bob")
     compose("exec", "-T", "auth", "python", "-c",
             "import sys; from config import engine; from models import accounts; "
             "from sqlalchemy import select; from argon2 import extract_parameters, Type; "
@@ -86,6 +86,11 @@ def main():
             "assert extract_parameters(value).type == Type.ID", alice_id)
     alice.call("/api/auth/access/admin", status=403)
     alice.call("/api/auth/access/support", status=403)
+    Client().call("/api/service/overview",status=401)
+    alice.call("/api/service/users",status=403)
+    ticket=alice.call("/api/service/cases","POST",{"title":"Help with access","body":"I need assistance.","kind":"ticket"})["id"]
+    bob.call("/api/service/cases/"+ticket,status=404)
+    bob.call("/api/service/cases/"+ticket+"/replies","POST",{"body":"Reply"},404)
     compose("exec", "-T", "auth", "python", "manage.py", "set-role", email, "administrator")
     compose("exec", "-T", "auth", "python", "manage.py", "set-role", bob_email, "support")
     alice.call("/api/auth/access/admin")
@@ -98,7 +103,27 @@ def main():
     })["document"]
     assert bob.call("/api/documents", headers={"x-user-id": alice_id})["documents"] == []
     bob.call("/api/documents/" + document["id"], "DELETE", status=404)
+    bob.call("/api/service/users",status=403)
+    bob.call("/api/service/cases/"+ticket,"PATCH",{"priority":"high","status":"resolved","assign_to_me":True})
+    bob.call("/api/service/cases/"+ticket+"/replies","POST",{"body":"Resolved."})
+    assert alice.call("/api/service/cases/"+ticket)["replies"][0]["body"]=="Resolved."
+    bob.call("/api/service/announcements","POST",{"title":"Update","body":"News"},403)
+    alice.call("/api/service/announcements","POST",{"title":"Update","body":"News"})
+    assert bob.call("/api/service/announcements")["rows"][0]["title"]=="Update"
+    assert alice.call("/api/service/users?q="+bob_email)["rows"][0]["id"]==bob_id
+    alice.call("/api/service/users/"+bob_id,"PATCH",{"status":"suspended","plan":"plus"})
+    bob.call("/api/auth/me",status=401)
+    bob.call("/api/auth/login","POST",{"email":bob_email,"password":PASSWORD},401)
+    alice.call("/api/service/users/"+bob_id,"PATCH",{"status":"active","plan":"plus"})
+    bob.call("/api/auth/login","POST",{"email":bob_email,"password":PASSWORD})
+    assert alice.call("/api/service/audit")["rows"]
     academic_state = before_restart(alice,bob)
+    metrics=alice.call("/api/service/overview")["metrics"]
+    assert metrics["Registered accounts"]==2 and metrics["AI requests (30 days)"]>=1 and metrics["Document bytes"]>0
+    assert metrics["HTTP failures (30 days)"]>0
+    with alice.opener.open(BASE+"/api/service/overview.csv") as export:
+        csv=export.read()
+        assert b"Registered accounts,2" in csv and bob_email.encode() not in csv
     compose("restart", "auth", "web")
     compose("--profile", "dev", "up", "-d", "--wait")
     assert alice.call("/api/auth/me")["user"]["id"] == alice_id

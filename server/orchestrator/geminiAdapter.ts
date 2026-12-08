@@ -99,17 +99,13 @@ export class GeminiAdapter implements LLMProvider {
       }
 
       const timeoutMs = options?.timeoutMs || CONFIG.gemini.timeoutMs || 25000;
-      const generatePromise = client.models.generateContent({
+      config.abortSignal = AbortSignal.timeout(timeoutMs);
+      const response = await client.models.generateContent({
         model: this.defaultModel,
         contents: prompt,
         config: Object.keys(config).length > 0 ? config : undefined,
       });
 
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error(`Gemini ${this.defaultModel} request timed out after ${timeoutMs}ms`)), timeoutMs)
-      );
-
-      const response = await Promise.race([generatePromise, timeoutPromise]);
 
       const latencyMs = Date.now() - startTime;
       const outputText = response.text || '';
@@ -161,16 +157,12 @@ export class GeminiAdapter implements LLMProvider {
       const client = this.getClient();
       if (!client) return null;
 
-      const embedPromise = client.models.embedContent({
+      const response = await client.models.embedContent({
         model: CONFIG.gemini.embeddingModel,
         contents: text,
+        config: {abortSignal:AbortSignal.timeout(4000)},
       });
 
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Embedding timeout')), 4000)
-      );
-
-      const response = await Promise.race([embedPromise, timeoutPromise]);
 
       tokenCount = response.embeddings?.[0]?.statistics?.tokenCount;
       const embeddingValues = response.embeddings?.[0]?.values;

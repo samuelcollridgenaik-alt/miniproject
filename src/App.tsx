@@ -1,3 +1,4 @@
+import {ServiceDesk} from "./components/ServiceDesk.js";
 import { sessionFetch,setDisplayedAccount } from "./lib/sessionFetch.js";
 import React, { useEffect, useState, useLayoutEffect } from "react";
 import { NavTabId } from "./components/NotionSidebar.js";
@@ -207,6 +208,7 @@ export default function App() {
             )}
             {activeTab === "evaluation" && <EvaluationView documents={documents} />}
             {activeTab === "review" && <ReviewView documents={documents} />}
+            {activeTab === "service" && <ServiceDesk user={currentUser}/>}
             {activeTab === "planner" && <StudyPlannerView />}
           </Workspace>
         )

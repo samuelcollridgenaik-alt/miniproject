@@ -42,10 +42,10 @@ const render = (conversations = [newConversation()]) => {
     else Reflect.deleteProperty(globalThis, "window");
   }
 };
-test("all nine academic destinations are accessible in the rail, with complete tooltip names", () => {
+test("all academic and support destinations are accessible in the rail, with complete tooltip names", () => {
   const markup = render();
   const rail = markup.slice(markup.indexOf("<nav"), markup.indexOf("</nav>"));
-  assert.equal(modules.length, 9);
+  assert.equal(modules.length, 10);
   for (const module of modules) {
     assert.ok(
       rail.includes(`aria-label="${module.label.replaceAll("&", "&amp;")}"`),

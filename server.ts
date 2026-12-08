@@ -13,7 +13,7 @@ import { documentChunker } from './server/rag/chunker.js';
 import { vectorStore } from './server/rag/vectorStore.js';
 import { ragPipeline } from './server/rag/ragPipeline.js';
 import { storage } from './server/storage/db.js';
-import { checkOrigin, loadWorkspace, proxyAuth } from './server/auth/gateway.js';
+import { checkOrigin, loadWorkspace, proxyAuth, proxyService, quota } from './server/auth/gateway.js';
 import { beginIndex, readIndex } from './server/rag/indexProgress.js';
 import { grade, publicQuiz } from './server/workflows/practice.js';
 import { academicRoutes } from './server/workflows/academicRoutes.js';
@@ -39,13 +39,16 @@ app.use((_req, res, next) => {
 });
 app.use('/api', checkOrigin);
 app.use('/api/auth', express.json({ limit: '8kb' }), proxyAuth);
-app.use('/api', loadWorkspace, express.json({ limit: '2mb' }));
+app.use('/api/service', express.json({limit:'24kb'}), proxyService);
+app.use('/api', quota, loadWorkspace, express.json({ limit: '2mb' }));
 
 app.use('/api', academicRoutes);
 
+const uploadMiB = Number(process.env.COGNIFY_UPLOAD_MIB ?? 25);
+if (!Number.isInteger(uploadMiB) || uploadMiB < 1 || uploadMiB > 25) throw Error('COGNIFY_UPLOAD_MIB must be between 1 and 25.');
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 0 },
+  limits: { fileSize: uploadMiB * 1024 * 1024, files: 1, fields: 0 },
 });
 
 function getAuthUser(_req: Request) {

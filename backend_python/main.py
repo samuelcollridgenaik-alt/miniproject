@@ -20,7 +20,7 @@ from sqlalchemy.dialects.mysql import insert as mysql_insert
 
 from config import engine, web_settings
 from mail import Mailer
-from models import events, accounts, email_tokens, limits, sessions, workspaces
+from models import jobs, items, events, accounts, email_tokens, limits, sessions, workspaces
 
 origin, secure_cookie, gateway_secret = web_settings()
 mailer = Mailer(origin)
@@ -119,7 +119,7 @@ def account_for(db, request, lock=False):
     if lock:
         statement = statement.with_for_update()
     account = db.execute(statement).first()
-    if not account:
+    if not account or account.status != 'active':
         raise HTTPException(401, "Sign in required.")
     request.state.account_id = account.id
     return account
@@ -279,7 +279,7 @@ def login(payload: LoginInput, request: Request, response: Response, _=Depends(b
     token = secrets.token_urlsafe(32)
     with engine.begin() as db:
         current = db.execute(select(accounts).where(accounts.c.id == account.id).with_for_update()).first()
-        if not current or current.password_hash != account.password_hash:
+        if not current or current.status != 'active' or current.password_hash != account.password_hash:
             raise HTTPException(401, "Email or password is incorrect.")
         previous = request.cookies.get(cookie_name)
         if previous and len(previous) == 43 and previous.isascii():
@@ -357,17 +357,29 @@ def access(area: Literal["admin", "support"], request: Request, _=Depends(browse
 def load_workspace(request: Request, _=Depends(gateway)):
     with engine.connect() as db:
         account = account_for(db, request)
-        workspace = db.execute(select(workspaces).where(workspaces.c.account_id == account.id)).one()
-        return {"user": public_user(account), "revision": workspace.revision, "data": workspace.data}
+        workspace = db.execute(select(workspaces).where(workspaces.c.account_id == account.id).with_for_update(read=True)).one()
+        data = dict(workspace.data)
+        for row in db.execute(select(items.c.collection, items.c.value).where(items.c.account_id==account.id).order_by(items.c.collection,items.c.position)):
+            data.setdefault(row.collection, []).append(row.value)
+        return {"user": public_user(account), "revision": workspace.revision, "data": data}
 
 
 @app.put("/internal/workspace")
 def save_workspace(payload: WorkspaceUpdate, request: Request, _=Depends(gateway)):
     with engine.begin() as db:
         account = account_for(db, request, lock=True)
+        stored = dict(db.scalar(select(workspaces.c.data).where(workspaces.c.account_id==account.id)))
+        # Lazily migrate legacy arrays in the same transaction as the version check.
+        stored.update(payload.data)
+        for name, values in list(stored.items()):
+            if not isinstance(values,list): continue
+            db.execute(delete(items).where(items.c.account_id==account.id,items.c.collection==name))
+            for pos,value in enumerate(values):
+                db.execute(insert(items).values(account_id=account.id,collection=name,position=pos,value=value))
+            del stored[name]
         changed = db.execute(update(workspaces).where(
             workspaces.c.account_id == account.id, workspaces.c.revision == payload.revision,
-        ).values(revision=payload.revision + 1, data=payload.data))
+        ).values(revision=payload.revision + 1, data=stored))
         if changed.rowcount != 1:
             raise HTTPException(409, "Workspace changed during this request. Please retry.")
     return {"success": True}
@@ -400,3 +412,33 @@ def feature_event(payload: FeatureMetric, request: Request, _=Depends(gateway)):
         for metric in payload.providers:
             record_event(db, "ai_request", owner, metric.model_dump(exclude_none=True))
     return {"success": True}
+
+from crm import make_router
+app.include_router(make_router(browser, account_for, now))
+
+class JobProgress(Input):
+    stage: Literal["extracting","indexing","saving","complete","failed"]
+    indexed: int = Field(ge=0)
+    total: int = Field(ge=0)
+
+@app.put("/internal/jobs/{key}")
+def track_job(key: str, payload:JobProgress, request:Request, _=Depends(gateway)):
+    with engine.begin() as db:
+        user=account_for(db,request,lock=True)
+        where=(jobs.c.account_id==user.id,jobs.c.job_id==key)
+        if payload.stage=="extracting":
+            if db.scalar(select(jobs.c.job_id).where(*where)): raise HTTPException(409,"Index job already exists.")
+            db.execute(insert(jobs).values(account_id=user.id,job_id=key,data=payload.model_dump(),updated_at=now()))
+        else:
+            db.execute(update(jobs).where(*where).values(data=payload.model_dump(),updated_at=now()))
+        return {"success":True}
+
+@app.get("/internal/jobs/{key}")
+def get_job(key:str,request:Request,_=Depends(gateway)):
+    with engine.connect() as db:
+        owner=account_for(db,request)
+        row=db.execute(select(jobs).where(jobs.c.account_id==owner.id,jobs.c.job_id==key)).first()
+        if not row: raise HTTPException(404,"Indexing status unavailable.")
+        if row.data["stage"] not in ("complete","failed") and row.updated_at<now()-timedelta(minutes=30):
+            return {**row.data,"stage":"failed"}
+        return row.data
